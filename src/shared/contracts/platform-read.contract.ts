@@ -146,12 +146,6 @@ export interface PlatformReadContract {
     search?: string,
   ): Promise<AdminBookingListResult>;
   getAdminBookingDetail(bookingId: string): Promise<Record<string, unknown> | undefined>;
-  updateAdminBookingStatus(
-    bookingId: string,
-    status: string,
-    actorId: string,
-    reason?: string,
-  ): Promise<boolean>;
   getAdminPayments(page: number, limit: number): Promise<AdminPaymentListResult>;
   getAdminPaymentSummary(period: 'day' | 'week' | 'month'): Promise<Record<string, unknown>>;
   getAdminDisputes(page: number, limit: number, status?: string): Promise<AdminDisputeListResult>;
@@ -163,7 +157,6 @@ export interface PlatformReadContract {
     adminNotes?: string,
     refundAmount?: number,
   ): Promise<boolean>;
-  forceRefundBooking(bookingId: string): Promise<boolean>;
 
   getAdminOverview(): Promise<AdminOverviewResult>;
   recountPostComments(): Promise<RecountPostCommentsResult>;

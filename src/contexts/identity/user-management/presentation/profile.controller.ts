@@ -13,6 +13,7 @@ import { Roles } from '@common/decorators/roles.decorator';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { UserRole } from '../../domain/value-objects/user-role.vo';
 import { PERMISSIONS } from '@common/authz/permissions.enum';
+import { PublicProfileDto } from '../application/dto/public-profile.dto';
 
 @ApiTags('User Profiles')
 @Controller('profiles')
@@ -45,8 +46,8 @@ export class ProfileController {
   @Public()
   @Get(':userId')
   @ApiOperation({ summary: 'Get public profile by user ID' })
-  @ApiResponse({ status: 200, type: ProfileResponseDto })
-  async getPublicProfile(@Param('userId') userId: string): Promise<ProfileResponseDto> {
+  @ApiResponse({ status: 200, type: PublicProfileDto })
+  async getPublicProfile(@Param('userId') userId: string): Promise<PublicProfileDto> {
     return this.profileService.getPublicProfile(userId);
   }
 

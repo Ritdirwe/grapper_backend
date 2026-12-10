@@ -6,13 +6,17 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Put,
   Query,
+  Req,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { AdminService } from '../application/services/admin.service';
 import { JwtAuthGuard } from '@common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '@common/guards/permissions.guard';
+import { LegacyFinancialWriteGuard } from '@common/guards/legacy-financial-write.guard';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import {
   AdminBookingListDto,
@@ -23,6 +27,7 @@ import {
   AdminDisputeListDto,
   AdminPaymentListDto,
   AdminUpdateBookingStatusDto,
+  ModerateReviewDto,
   ResolveDisputeAdminDto,
   SystemStatsDto,
 } from '../application/dto/admin.dto';
@@ -36,6 +41,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { PERMISSIONS } from '@common/authz/permissions.enum';
+import { StaffPermissions } from '@common/decorators/staff-permissions.decorator';
+import { VerifiedStaffContext } from '@shared/contracts/staff-session.contract';
 
 @ApiTags('Admin Moderation')
 @ApiBearerAuth()
@@ -70,8 +77,32 @@ export class AdminController {
   @Permissions(PERMISSIONS.OPS_ADMIN_BOOKING_DETAIL_READ)
   @ApiOperation({ summary: 'Get booking detail with related transactions' })
   @ApiResponse({ status: 200 })
-  async getBookingDetail(@Param('id') id: string): Promise<Record<string, unknown>> {
+  async getBookingDetail(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.adminService.getBookingDetail(id);
+  }
+
+  @Get('bookings/:id/timeline')
+  @StaffPermissions('ops.admin.booking-detail.read')
+  @ApiOperation({ summary: 'Get booking timeline (milestones and disputes)' })
+  @ApiResponse({ status: 200 })
+  async getBookingTimeline(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.adminService.getBookingTimeline(id, page ? parseInt(page, 10) : undefined, limit ? parseInt(limit, 10) : undefined);
+  }
+
+  @Get('bookings/:id/evidence')
+  @StaffPermissions('ops.admin.booking-detail.read')
+  @ApiOperation({ summary: 'Get booking evidence metadata for authorized staff' })
+  @ApiResponse({ status: 200 })
+  async listBookingEvidence(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.adminService.listBookingEvidence(id, page ? parseInt(page, 10) : undefined, limit ? parseInt(limit, 10) : undefined);
   }
 
   @Put('bookings/:id/status')
@@ -81,10 +112,11 @@ export class AdminController {
   @ApiResponse({ status: 204 })
   async updateBookingStatus(
     @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: AdminUpdateBookingStatusDto,
+    @Req() request: { id?: string },
   ): Promise<void> {
-    return this.adminService.updateBookingStatus(user.id, id, dto);
+    return this.adminService.updateBookingStatus(user.id, id, dto, request.id);
   }
 
   @Get('payments')
@@ -135,6 +167,7 @@ export class AdminController {
   }
 
   @Put('disputes/:id/resolve')
+  @UseGuards(LegacyFinancialWriteGuard)
   @Permissions(PERMISSIONS.OPS_ADMIN_DISPUTE_RESOLVE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Resolve a dispute as admin' })
@@ -148,12 +181,18 @@ export class AdminController {
   }
 
   @Put('bookings/:id/force-refund')
+  @UseGuards(LegacyFinancialWriteGuard)
   @Permissions(PERMISSIONS.OPS_ADMIN_BOOKING_FORCE_REFUND)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Force refund a booking and cancel it' })
   @ApiResponse({ status: 204 })
-  async forceRefundBooking(@Param('id') id: string): Promise<void> {
-    return this.adminService.forceRefundBooking(id);
+  async forceRefundBooking(@Param('id', new ParseUUIDPipe()) id: string): Promise<void> {
+    // Defense in depth behind LegacyFinancialWriteGuard: status-only
+    // "refunds" were removed; use the finance operation flow when enabled.
+    void id;
+    throw new ServiceUnavailableException(
+      'Force refunds are disabled pending verified financial operations',
+    );
   }
 
   @Put('services/:id/:action')
@@ -162,10 +201,11 @@ export class AdminController {
   @ApiOperation({ summary: 'Manage service status (activate, deactivate, delete)' })
   @ApiResponse({ status: 204 })
   async manageService(
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Param('action') action: 'activate' | 'deactivate' | 'delete',
   ) {
-    return this.adminService.manageService(id, action);
+    return this.adminService.manageService(id, action, user.id);
   }
 
   @Delete('content/:type/:id')
@@ -188,8 +228,24 @@ export class AdminController {
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'reviewType', required: false })
   @ApiResponse({ status: 200, type: AdminReviewListDto })
-  async getReviews(@Query() query?: AdminReviewsQueryDto): Promise<AdminReviewListDto> {
-    return this.adminService.getReviews(query);
+  async getReviews(
+    @Query() query: AdminReviewsQueryDto,
+    @Req() request: { staff?: VerifiedStaffContext },
+  ): Promise<AdminReviewListDto> {
+    return this.adminService.getReviews(query, request.staff?.permissions ?? []);
+  }
+
+  @Put('reviews/:id/moderate')
+  @StaffPermissions('ops.moderation.review.moderate')
+  @ApiOperation({ summary: 'Hide, restore or remove a review (tombstone)' })
+  @ApiResponse({ status: 200, type: AdminReviewResponseDto })
+  async moderateReview(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ModerateReviewDto,
+    @Req() request: { id?: string },
+  ): Promise<AdminReviewResponseDto> {
+    return this.adminService.moderateReview(id, dto, user.id, request.id);
   }
 
   @Delete('reviews/:id')
@@ -197,7 +253,10 @@ export class AdminController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a review during moderation' })
   @ApiResponse({ status: 204 })
-  async deleteReview(@Param('id') id: string): Promise<void> {
-    return this.adminService.deleteContent('admin', 'review', id);
+  async deleteReview(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    return this.adminService.deleteContent(user.id, 'review', id);
   }
 }

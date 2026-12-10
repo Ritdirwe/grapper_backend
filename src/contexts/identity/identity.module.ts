@@ -13,10 +13,18 @@ import { AuthActivityService } from './application/services/auth-activity.servic
 import { PasswordHasherService } from './domain/services/password-hasher.service';
 import { JwtStrategy } from './infrastructure/strategies/jwt.strategy';
 import { AuthController } from './presentation/auth.controller';
+import { AdminAuthService } from './application/services/admin-auth.service';
+import { StaffMfaAdapter } from './infrastructure/staff-mfa.adapter';
+import { StaffSession } from './domain/entities/staff-session.entity';
+import { StaffChallenge } from './domain/entities/staff-challenge.entity';
+import { AdminAuthController } from './presentation/admin-auth.controller';
+import { APP_GUARD } from '@nestjs/core';
+import { BackofficeBoundaryGuard } from '@common/guards/backoffice-boundary.guard';
+import { STAFF_SESSION_AUTHENTICATOR } from '@shared/contracts/staff-session.contract';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, RefreshToken, VerificationCode, Profile, AuthActivity]),
+    TypeOrmModule.forFeature([User, RefreshToken, VerificationCode, Profile, AuthActivity, StaffSession, StaffChallenge]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -29,8 +37,12 @@ import { AuthController } from './presentation/auth.controller';
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, AuthActivityService, PasswordHasherService, JwtStrategy],
-  exports: [AuthService, AuthActivityService, PasswordHasherService],
+  controllers: [AuthController, AdminAuthController],
+  providers: [
+    AuthService, AuthActivityService, PasswordHasherService, JwtStrategy, AdminAuthService, StaffMfaAdapter,
+    { provide: STAFF_SESSION_AUTHENTICATOR, useExisting: AdminAuthService },
+    { provide: APP_GUARD, useClass: BackofficeBoundaryGuard },
+  ],
+  exports: [AuthService, AuthActivityService, PasswordHasherService, AdminAuthService],
 })
 export class IdentityModule {}

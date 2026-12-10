@@ -11,6 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { PaymentService } from '../application/services/payment.service';
+import { PaymentWebhookLogService } from '../application/services/payment-webhook-log.service';
 import {
   InitializePaymentDto,
   VerifyPaymentDto,
@@ -30,7 +31,10 @@ import { PERMISSIONS } from '@common/authz/permissions.enum';
 @ApiTags('Payments & Transactions')
 @Controller('payments')
 export class PaymentController {
-  constructor(private readonly paymentService: PaymentService) {}
+  constructor(
+    private readonly paymentService: PaymentService,
+    private readonly webhookLog: PaymentWebhookLogService,
+  ) {}
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -53,9 +57,10 @@ export class PaymentController {
   @ApiOperation({ summary: 'Verify a payment transaction reference' })
   @ApiResponse({ status: 200, type: TransactionResponseDto })
   async verifyPayment(
+    @CurrentUser() user: AuthUser,
     @Body() dto: VerifyPaymentDto,
   ): Promise<TransactionResponseDto> {
-    return this.paymentService.verifyPayment(dto);
+    return this.paymentService.verifyPayment(user.id, dto);
   }
 
   @Public()
@@ -68,7 +73,9 @@ export class PaymentController {
     @Headers('x-paystack-signature') signature: string,
     @Req() req: any,
   ): Promise<{ message: string }> {
-    await this.paymentService.handleWebhook(payload, PaymentGateway.PAYSTACK, signature, req.rawBody);
+    await this.webhookLog.capture(PaymentGateway.PAYSTACK, 'payment', payload, () =>
+      this.paymentService.handleWebhook(payload, PaymentGateway.PAYSTACK, signature, req.rawBody),
+    );
     return { message: 'Webhook processed' };
   }
 
@@ -82,11 +89,8 @@ export class PaymentController {
     @Headers('flutterwave-signature') signature: string,
     @Req() req: any,
   ): Promise<{ message: string }> {
-    await this.paymentService.handleWebhook(
-      payload,
-      PaymentGateway.FLUTTERWAVE,
-      signature,
-      req.rawBody,
+    await this.webhookLog.capture(PaymentGateway.FLUTTERWAVE, 'payment', payload, () =>
+      this.paymentService.handleWebhook(payload, PaymentGateway.FLUTTERWAVE, signature, req.rawBody),
     );
     return { message: 'Webhook processed' };
   }

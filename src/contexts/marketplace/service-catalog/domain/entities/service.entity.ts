@@ -9,7 +9,7 @@ import {
 import { BaseEntity } from '@common/domain/base-entity';
 import { User } from '@contexts/identity/domain/entities/user.entity';
 import { Category } from './category.entity';
-import { ServiceStatus, PricingType, DeliveryType } from '../value-objects/service-enums.vo';
+import { ServiceStatus, PricingType, DeliveryType, ContentModerationStatus } from '../value-objects/service-enums.vo';
 
 @Entity('services')
 @Index(['providerId'])
@@ -118,6 +118,22 @@ export class Service extends BaseEntity {
 
   @Column({ type: 'jsonb', nullable: true })
   metadata?: Record<string, any>;
+
+  // Moderation axis (Task 14): separate from lifecycle/visibility state.
+  @Column({ name: 'moderation_status', type: 'varchar', length: 20, default: ContentModerationStatus.VISIBLE })
+  moderationStatus: ContentModerationStatus;
+
+  @Column({ name: 'moderated_at', type: 'timestamp', nullable: true })
+  moderatedAt?: Date;
+
+  @Column({ name: 'moderated_by', type: 'uuid', nullable: true })
+  moderatedBy?: string;
+
+  @Column({ name: 'moderation_reason', type: 'text', nullable: true })
+  moderationReason?: string;
+
+  @Column({ type: 'int', default: 1 })
+  version: number;
 
   // Helper methods
   incrementViews(): void {

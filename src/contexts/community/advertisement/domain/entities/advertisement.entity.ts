@@ -63,6 +63,27 @@ export class Advertisement extends BaseEntity {
   @Column({ name: 'cost_per_impression', type: 'decimal', precision: 10, scale: 2, default: 0 })
   costPerImpression: number;
 
+  /** ISO currency for budget/costs; figures in mixed currencies are never summed together. */
+  @Column({ type: 'varchar', length: 3, default: 'NGN' })
+  currency: string;
+
+  /** Optimistic-version for lifecycle/review transitions. */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
+  /** Last review or moderation reason (rejection, pause, resubmission note). */
+  @Column({ name: 'review_reason', type: 'text', nullable: true })
+  reviewReason?: string;
+
+  @Column({ name: 'reviewed_by', type: 'uuid', nullable: true })
+  reviewedBy?: string;
+
+  @Column({ name: 'reviewed_at', type: 'timestamptz', nullable: true })
+  reviewedAt?: Date;
+
+  @Column({ name: 'submitted_at', type: 'timestamptz', nullable: true })
+  submittedAt?: Date;
+
   // Targeting
   @Column({ type: 'jsonb', nullable: true })
   targetingRules?: {

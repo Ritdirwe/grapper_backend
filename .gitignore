@@ -12,3 +12,5 @@ docs/
 swagger.json
 tsconfig.build.tsbuildinfo
 .api-token-cache.json
+.env.local
+tsconfig.tsbuildinfo

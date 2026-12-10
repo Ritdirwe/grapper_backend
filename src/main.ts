@@ -17,12 +17,14 @@ import {
   withSwaggerInfo,
 } from '@common/swagger/swagger-docs';
 import { RequestThrottleGuard } from '@common/guards/request-throttle.guard';
+import { RequestContextMiddleware } from '@common/middleware/request-context.middleware';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({ logger: true }),
   );
+  app.getHttpAdapter().getInstance().addHook('onRequest', new RequestContextMiddleware().onRequest);
 
   await app.register(helmet, {
     contentSecurityPolicy: false,
@@ -82,8 +84,8 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-createxyz-host'],
-    exposedHeaders: ['Content-Length', 'Content-Type'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-createxyz-host', 'x-request-id', 'Idempotency-Key'],
+    exposedHeaders: ['Content-Length', 'Content-Type', 'x-request-id'],
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });

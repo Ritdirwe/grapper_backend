@@ -66,6 +66,15 @@ export class AdController {
     return this.adService.findById(id, user.id);
   }
 
+  @Post(':id/submit-for-review')
+  @Permissions(PERMISSIONS.COMMUNITY_AD_MANAGE_OWN)
+  async submitAdForReview(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ): Promise<AdResponseDto> {
+    return this.adService.submitForReview(id, user.id);
+  }
+
   @Put(':id')
   @Permissions(PERMISSIONS.COMMUNITY_AD_MANAGE_OWN)
   async updateAd(

@@ -35,8 +35,18 @@
     "api:pass:register-rbac:start": "node scripts/api-register-rbac.js --start",
     "api:pass:payout-release": "node scripts/api-payout-release-flow.js",
     "api:pass:payout-release:start": "node scripts/api-payout-release-flow.js --start",
+    "api:openapi-types": "ts-node scripts/export-openapi-types.ts",
+    "api:security-regression": "node scripts/api-security-regression.js",
+    "api:security-regression:start": "node scripts/api-security-regression.js --start",
     "arch:check": "node scripts/check-boundaries.js",
-    "arch:status": "node scripts/migration-status.js"
+    "arch:status": "node scripts/migration-status.js",
+    "test:backoffice": "node scripts/run-backoffice-tests.cjs",
+    "test:backoffice:integration": "node scripts/run-backoffice-tests.cjs --integration",
+    "test:backoffice:typecheck": "tsc -p tsconfig.backoffice-tests.json",
+    "worker:operations": "ts-node -r ./tsconfig-paths-bootstrap.js scripts/run-operation-worker.ts",
+    "preflight:backoffice": "ts-node -r ./tsconfig-paths-bootstrap.js scripts/backoffice-preflight.ts",
+    "reconcile:financial": "ts-node -r ./tsconfig-paths-bootstrap.js scripts/reconcile-financial-history.ts",
+    "api:backoffice-regression": "node scripts/api-backoffice-regression.js"
   },
   "keywords": [
     "nestjs",
@@ -80,6 +90,7 @@
     "reflect-metadata": "~0.2.2",
     "resend": "^6.9.2",
     "rxjs": "^7.8.2",
+    "socket.io-client": "^4.8.3",
     "stripe": "^20.1.2",
     "typeorm": "^0.3.28"
   },

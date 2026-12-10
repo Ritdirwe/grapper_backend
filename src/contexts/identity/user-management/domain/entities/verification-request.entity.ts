@@ -50,4 +50,11 @@ export class VerificationRequest extends BaseEntity {
 
   @Column({ name: 'review_note', type: 'text', nullable: true })
   reviewNote?: string;
+
+  /** Optimistic-concurrency version for review decisions/assignment. */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
+  @Column({ name: 'assigned_reviewer_id', nullable: true })
+  assignedReviewerId?: string;
 }

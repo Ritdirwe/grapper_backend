@@ -3,6 +3,8 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThanOrEqual, MoreThanOrEqual, IsNull, Or } from 'typeorm';
@@ -16,6 +18,8 @@ import {
   AdTrackDto,
 } from '../dto/ad.dto';
 import { AdStatus, AdType } from '../../domain/value-objects/ad-enums.vo';
+import { AdminSettingsService } from '@contexts/ops/admin/application/services/admin-settings.service';
+import { CURRENCY_EXPONENTS } from '@contexts/billing/payment/domain/services/money.service';
 
 @Injectable()
 export class AdService {
@@ -26,9 +30,17 @@ export class AdService {
     private impressionRepository: Repository<AdImpression>,
     @InjectRepository(AdClick)
     private clickRepository: Repository<AdClick>,
+    @Optional()
+    private readonly settings?: AdminSettingsService,
   ) {}
 
   async create(userId: string, dto: CreateAdDto): Promise<AdResponseDto> {
+    const currency = dto.currency
+      ? dto.currency.toUpperCase()
+      : await this.settings?.getDefaultCurrency() ?? 'NGN';
+    if (!Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, currency)) {
+      throw new UnprocessableEntityException(`Unsupported ad currency: ${currency}`);
+    }
     const ad = this.adRepository.create({
       userId,
       title: dto.title,
@@ -38,12 +50,14 @@ export class AdService {
       adType: dto.adType,
       budget: dto.budget,
       remainingBudget: dto.budget,
+      currency,
+      version: 1,
       costPerClick: dto.costPerClick || 0.1, // Default costs
       costPerImpression: dto.costPerImpression || 0.005,
       targetingRules: dto.targetingRules,
       startDate: new Date(dto.startDate),
       endDate: dto.endDate ? new Date(dto.endDate) : null,
-      status: AdStatus.ACTIVE, // Default to active for now
+      status: AdStatus.DRAFT,
     });
 
     await this.adRepository.save(ad);
@@ -83,18 +97,67 @@ export class AdService {
       throw new ForbiddenException('You can only edit your own advertisements');
     }
 
+    if (dto.status !== undefined && dto.status !== ad.status) {
+      throw new ForbiddenException('Advertisement activation is controlled by verified billing and moderation');
+    }
+    if (dto.budget !== undefined) {
+      throw new ForbiddenException('Advertisement budget is controlled by verified billing');
+    }
+
+    const creativeChanged =
+      (dto.title !== undefined && dto.title !== ad.title) ||
+      (dto.content !== undefined && dto.content !== ad.content) ||
+      (dto.ctaUrl !== undefined && dto.ctaUrl !== ad.ctaUrl) ||
+      (dto.mediaUrls !== undefined && JSON.stringify(dto.mediaUrls) !== JSON.stringify(ad.mediaUrls ?? []));
+
     if (dto.title !== undefined) ad.title = dto.title;
     if (dto.content !== undefined) ad.content = dto.content;
     if (dto.mediaUrls !== undefined) ad.mediaUrls = dto.mediaUrls;
     if (dto.ctaUrl !== undefined) ad.ctaUrl = dto.ctaUrl;
-    if (dto.status !== undefined) ad.status = dto.status;
-    if (dto.budget !== undefined) {
-      const budgetDiff = dto.budget - ad.budget;
-      ad.budget = dto.budget;
-      ad.remainingBudget += budgetDiff;
-    }
     if (dto.targetingRules !== undefined) ad.targetingRules = dto.targetingRules;
 
+    if (creativeChanged) {
+      if (ad.status === AdStatus.ACTIVE || ad.status === AdStatus.PAUSED) {
+        // Edited approved creative requires re-review; delivery stops until then.
+        ad.status = AdStatus.PENDING_REVIEW;
+        ad.submittedAt = new Date();
+      } else if (ad.status === AdStatus.REJECTED) {
+        // Rejected creative must be revised and resubmitted.
+        ad.status = AdStatus.DRAFT;
+      }
+    }
+    ad.version = (ad.version ?? 1) + 1;
+
+    await this.adRepository.save(ad);
+    return this.mapToResponseDto(ad);
+  }
+
+  /**
+   * Owner submits a draft (or rejected ad) for staff review. When the
+   * ads.review_required operational setting is off, submission activates
+   * directly under that policy instead of waiting for review.
+   */
+  async submitForReview(id: string, userId: string): Promise<AdResponseDto> {
+    const ad = await this.adRepository.findOne({ where: { id } });
+    if (!ad) {
+      throw new NotFoundException('Advertisement not found');
+    }
+    if (ad.userId !== userId) {
+      throw new ForbiddenException('You can only submit your own advertisements');
+    }
+    if (ad.status !== AdStatus.DRAFT && ad.status !== AdStatus.REJECTED) {
+      throw new UnprocessableEntityException(`Cannot submit an advertisement in status ${ad.status} for review`);
+    }
+    const reviewRequired = await this.settings?.isAdReviewRequired() ?? true;
+    ad.submittedAt = new Date();
+    ad.version = (ad.version ?? 1) + 1;
+    if (reviewRequired) {
+      ad.status = AdStatus.PENDING_REVIEW;
+    } else {
+      ad.status = AdStatus.ACTIVE;
+      ad.reviewedAt = new Date();
+      ad.reviewedBy = undefined;
+    }
     await this.adRepository.save(ad);
     return this.mapToResponseDto(ad);
   }
@@ -161,49 +224,80 @@ export class AdService {
   }
 
   async trackImpression(adId: string, viewerId: string | null, dto: AdTrackDto): Promise<void> {
+    if (!viewerId && !dto.deviceKey) return;
+    if (await this.isDuplicateEvent(this.impressionRepository, adId, viewerId, dto.deviceKey)) return;
     const ad = await this.adRepository.findOne({ where: { id: adId } });
-
     if (!ad || !ad.isActive()) return;
-
     const cost = Number(ad.costPerImpression);
-    if (ad.deductBudget(cost)) {
+    const affected = await this.deductBudgetAtomically(adId, cost, 'total_impressions');
+    if (affected) {
       const impression = this.impressionRepository.create({
         adId,
         userId: viewerId,
         ipAddress: dto.ipAddress,
         userAgent: dto.userAgent,
+        deviceKey: dto.deviceKey,
         cost,
       });
 
-      ad.totalImpressions++;
       await Promise.all([
         this.impressionRepository.save(impression),
-        this.adRepository.save(ad),
       ]);
     }
   }
 
   async trackClick(adId: string, clickerId: string | null, dto: AdTrackDto): Promise<void> {
+    if (!clickerId && !dto.deviceKey) return;
+    if (await this.isDuplicateEvent(this.clickRepository, adId, clickerId, dto.deviceKey)) return;
     const ad = await this.adRepository.findOne({ where: { id: adId } });
-
     if (!ad || !ad.isActive()) return;
-
     const cost = Number(ad.costPerClick);
-    if (ad.deductBudget(cost)) {
+    const affected = await this.deductBudgetAtomically(adId, cost, 'total_clicks');
+    if (affected) {
       const click = this.clickRepository.create({
         adId,
         userId: clickerId,
         ipAddress: dto.ipAddress,
         userAgent: dto.userAgent,
+        deviceKey: dto.deviceKey,
         cost,
       });
 
-      ad.totalClicks++;
       await Promise.all([
         this.clickRepository.save(click),
-        this.adRepository.save(ad),
       ]);
     }
+  }
+
+  private async isDuplicateEvent(repository: Repository<AdImpression | AdClick>, adId: string, userId: string | null, deviceKey?: string): Promise<boolean> {
+    const since = new Date(Date.now() - 60 * 60 * 1000);
+    const event = await repository.createQueryBuilder('event')
+      .where('event.ad_id = :adId', { adId })
+      .andWhere('event.created_at >= :since', { since })
+      .andWhere(userId ? 'event.user_id = :userId' : 'event.device_key = :deviceKey', { userId, deviceKey })
+      .getOne();
+    return Boolean(event);
+  }
+
+  private async deductBudgetAtomically(
+    adId: string,
+    cost: number,
+    counter: 'total_impressions' | 'total_clicks',
+  ): Promise<boolean> {
+    const result = await this.adRepository
+      .createQueryBuilder()
+      .update(Advertisement)
+      .set({
+        remainingBudget: () => `remaining_budget - ${Number(cost)}`,
+        ...(counter === 'total_impressions'
+          ? { totalImpressions: () => 'total_impressions + 1' }
+          : { totalClicks: () => 'total_clicks + 1' }),
+      })
+      .where('id = :adId', { adId })
+      .andWhere('status = :status', { status: AdStatus.ACTIVE })
+      .andWhere('remaining_budget >= :cost', { cost })
+      .execute();
+    return Boolean(result.affected);
   }
 
   private mapToResponseDto(ad: Advertisement): AdResponseDto {
@@ -218,6 +312,12 @@ export class AdService {
       status: ad.status,
       budget: Number(ad.budget),
       remainingBudget: Number(ad.remainingBudget),
+      currency: ad.currency || 'NGN',
+      version: ad.version ?? 1,
+      reviewReason: ad.reviewReason ?? undefined,
+      reviewedBy: ad.reviewedBy ?? undefined,
+      reviewedAt: ad.reviewedAt ?? undefined,
+      submittedAt: ad.submittedAt ?? undefined,
       totalImpressions: ad.totalImpressions,
       totalClicks: ad.totalClicks,
       totalLikes: ad.totalLikes,

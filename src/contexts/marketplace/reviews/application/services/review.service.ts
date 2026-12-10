@@ -1,9 +1,9 @@
 
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Review } from '../../domain/entities/review.entity';
-import { ReviewType } from '../../domain/entities/review.entity';
+import { ReviewModerationStatus, ReviewType } from '../../domain/entities/review.entity';
 import { Service } from '@contexts/marketplace/service-catalog/domain/entities/service.entity';
 import { Booking } from '@contexts/marketplace/booking/domain/entities/booking.entity';
 import { BookingStatus } from '@contexts/marketplace/booking/domain/value-objects/booking-enums.vo';
@@ -30,14 +30,14 @@ export class ReviewService {
 
     const completedBooking = await this.bookingRepository.findOne({
       where: {
+        id: dto.bookingId,
         serviceId: dto.serviceId,
         status: BookingStatus.COMPLETED,
       },
-      order: { completedAt: 'DESC' },
     });
 
     if (!completedBooking) {
-      throw new BadRequestException('You can only review a service after completing a booking');
+      throw new BadRequestException('You can only review the completed booking for this service');
     }
 
     const reviewType =
@@ -48,7 +48,7 @@ export class ReviewService {
           : null;
 
     if (!reviewType) {
-      throw new BadRequestException('You can only review bookings you participated in');
+      throw new ForbiddenException('You can only review bookings you participated in');
     }
 
     const existing = await this.reviewRepository.findOne({
@@ -60,7 +60,9 @@ export class ReviewService {
     }
 
     const review = this.reviewRepository.create({
-      ...dto,
+      serviceId: dto.serviceId,
+      rating: dto.rating,
+      comment: dto.comment,
       userId,
       bookingId: completedBooking.id,
       reviewType,
@@ -90,7 +92,7 @@ export class ReviewService {
 
   async findAllByService(serviceId: string, page = 1, limit = 20): Promise<any> {
     const [data, total] = await this.reviewRepository.findAndCount({
-      where: { serviceId, reviewType: ReviewType.CUSTOMER },
+      where: { serviceId, reviewType: ReviewType.CUSTOMER, moderationStatus: ReviewModerationStatus.VISIBLE },
       relations: ['user'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
@@ -224,6 +226,7 @@ export class ReviewService {
       const [data, total] = await this.reviewRepository.createQueryBuilder('review')
         .where('review.serviceId IN (:...ids)', { ids: serviceIds })
         .andWhere('review.reviewType = :reviewType', { reviewType: ReviewType.CUSTOMER })
+        .andWhere('review.moderationStatus = :modStatus', { modStatus: ReviewModerationStatus.VISIBLE })
         .leftJoinAndSelect('review.user', 'user')
         .leftJoinAndSelect('review.service', 'service')
         .orderBy('review.createdAt', 'DESC')
@@ -263,20 +266,32 @@ export class ReviewService {
   }
 
   private async updateServiceRating(serviceId: string) {
-    const result = await this.reviewRepository
+    return this.recomputeServiceRating(serviceId);
+  }
+
+  /**
+   * Catalogue-owner aggregate recompute over visible customer reviews only.
+   * Optionally joins the caller's transaction (admin moderation).
+   */
+  async recomputeServiceRating(serviceId: string, manager?: EntityManager): Promise<{ averageRating: number; totalReviews: number }> {
+    const reviewRepo = manager ? manager.getRepository(Review) : this.reviewRepository;
+    const serviceRepo = manager ? manager.getRepository(Service) : this.serviceRepository;
+    const result = await reviewRepo
       .createQueryBuilder('review')
       .where('review.serviceId = :serviceId', { serviceId })
       .andWhere('review.reviewType = :reviewType', { reviewType: ReviewType.CUSTOMER })
+      .andWhere('review.moderationStatus = :modStatus', { modStatus: ReviewModerationStatus.VISIBLE })
       .select('AVG(review.rating)', 'avgRating')
       .addSelect('COUNT(review.id)', 'count')
       .getRawOne();
-      
-    const avgRating = parseFloat(result.avgRating) || 0;
-    const totalReviews = parseInt(result.count) || 0;
-    
-    await this.serviceRepository.update(serviceId, {
+
+    const avgRating = parseFloat(result?.avgRating) || 0;
+    const totalReviews = parseInt(result?.count) || 0;
+
+    await serviceRepo.update(serviceId, {
         averageRating: avgRating,
         totalReviews: totalReviews
     });
+    return { averageRating: avgRating, totalReviews };
   }
 }

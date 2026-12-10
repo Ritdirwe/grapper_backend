@@ -15,7 +15,7 @@ import {
   UpdatePostDto,
   PostResponseDto,
 } from '../dto/social.dto';
-import { PostVisibility } from '../../domain/value-objects/social-enums.vo';
+import { PostVisibility, ContentModerationStatus } from '../../domain/value-objects/social-enums.vo';
 
 const parsedTrendingWindowDays = Number(process.env.TRENDING_WINDOW_DAYS || 30);
 const DEFAULT_TRENDING_WINDOW_DAYS =
@@ -58,7 +58,8 @@ export class PostService {
       relations: ['user', 'user.profile'],
     });
 
-    if (!post) {
+    if (!post || post.moderationStatus === ContentModerationStatus.REMOVED ||
+      (post.moderationStatus === ContentModerationStatus.HIDDEN && post.userId !== currentUserId)) {
       throw new NotFoundException('Post not found');
     }
 
@@ -133,6 +134,7 @@ export class PostService {
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.user', 'user')
       .leftJoinAndSelect('user.profile', 'profile')
+      .where("(post.moderation_status = 'visible' OR (post.moderation_status = 'hidden' AND post.user_id = :userId))", { userId })
       // .where('post.user_id IN (:...userIds)', { userIds: followingIds })
       // .andWhere('(post.visibility = :public OR post.visibility = :followers OR post.user_id = :userId)', {
       //   public: PostVisibility.PUBLIC,
@@ -183,6 +185,7 @@ export class PostService {
       .leftJoinAndSelect('post.user', 'user')
       .leftJoinAndSelect('user.profile', 'profile')
       .where('post.visibility = :public', { public: PostVisibility.PUBLIC })
+      .andWhere('post.moderationStatus = :modStatus', { modStatus: ContentModerationStatus.VISIBLE })
       .andWhere('post.createdAt >= :windowStart', { windowStart })
       .orderBy('post.trendingScore', 'DESC')
       .addOrderBy('post.createdAt', 'DESC')
@@ -213,10 +216,11 @@ export class PostService {
       .leftJoinAndSelect('user.profile', 'profile')
       .where('post.user_id = :targetUserId', { targetUserId });
 
-    // If viewing own posts, show all
+    // If viewing own posts, show all except tombstones
     if (targetUserId === currentUserId) {
-      // Show all posts
+      query = query.andWhere('post.moderationStatus != :removed', { removed: ContentModerationStatus.REMOVED });
     } else {
+      query = query.andWhere('post.moderationStatus = :modStatus', { modStatus: ContentModerationStatus.VISIBLE });
       // Check if following
       const isFollowing = await this.followRepository.findOne({
         where: { followerId: currentUserId, followingId: targetUserId },
@@ -272,6 +276,7 @@ export class PostService {
         public: PostVisibility.PUBLIC,
         userId,
       })
+      .andWhere("(post.moderation_status = 'visible' OR (post.moderation_status = 'hidden' AND post.user_id = :userId))", { userId })
       .orderBy('post.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)

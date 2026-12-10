@@ -48,4 +48,14 @@ export class AdminPenaltySetting extends BaseEntity {
     default: ProviderRejectionPenaltyMode.ONCE_PER_REJECTION,
   })
   providerRejectionPenaltyMode: ProviderRejectionPenaltyMode;
+
+  /** Optimistic-version for hardened saves (stale saves conflict with 409). */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
+  @Column({ name: 'updated_by', type: 'uuid', nullable: true })
+  updatedBy?: string;
+
+  @Column({ name: 'update_reason', type: 'text', nullable: true })
+  updateReason?: string;
 }

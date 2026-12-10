@@ -24,6 +24,8 @@ import { Public } from '@common/decorators/public.decorator';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { User } from '../../domain/entities/user.entity';
 import { PERMISSIONS } from '@common/authz/permissions.enum';
+import { ProfileService } from '../application/services/profile.service';
+import { PublicProfileDto } from '../application/dto/public-profile.dto';
 
 class UpdateAvailabilityDto {
   @ApiProperty() isAvailable: boolean;
@@ -33,13 +35,16 @@ class UpdateAvailabilityDto {
 @Controller('provider-profiles')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ProviderProfileController {
-  constructor(private readonly providerProfileService: ProviderProfileService) {}
+  constructor(
+    private readonly providerProfileService: ProviderProfileService,
+    private readonly profileService: ProfileService,
+  ) {}
 
   @ApiBearerAuth()
   @Get('me')
   @Permissions(PERMISSIONS.IDENTITY_PROVIDER_PROFILE_READ_SELF)
   @ApiOperation({ summary: 'Get current user provider profile' })
-  @ApiResponse({ status: 200, type: ProviderProfileResponseDto })
+  @ApiResponse({ status: 200, type: PublicProfileDto })
   async getMyProviderProfile(@CurrentUser() user: User): Promise<ProviderProfileResponseDto> {
     return this.providerProfileService.getProviderProfile(user.id);
   }
@@ -137,7 +142,7 @@ export class ProviderProfileController {
   @ApiResponse({ status: 200, type: ProviderProfileResponseDto })
   async getPublicProviderProfile(
     @Param('userId') userId: string,
-  ): Promise<ProviderProfileResponseDto> {
-    return this.providerProfileService.getPublicProviderProfile(userId);
+  ): Promise<PublicProfileDto> {
+    return this.profileService.getPublicProfile(userId);
   }
 }

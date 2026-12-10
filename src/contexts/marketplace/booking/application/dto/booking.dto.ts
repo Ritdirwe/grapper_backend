@@ -49,16 +49,10 @@ export class CreateBookingDto {
   @IsString()
   serviceId: string;
 
-  @ApiProperty({ example: '2023-12-25T10:00:00Z', required: false })
+  @ApiProperty({ example: '2023-12-25T10:00:00Z' })
   @IsDate()
   @Type(() => Date)
-  @IsOptional()
-  scheduledDate?: Date;
-
-  @ApiProperty({ example: '10:00 AM', required: false })
-  @IsString()
-  @IsOptional()
-  scheduledTime?: string;
+  scheduledAt: Date;
 
   @ApiProperty({ example: 'Please arrive 10 minutes early.', required: false })
   @IsString()
@@ -70,10 +64,6 @@ export class CreateBookingDto {
   @IsOptional()
   location?: string;
 
-  @ApiProperty({ example: { color: 'blue' }, required: false })
-  @IsObject()
-  @IsOptional()
-  requirements?: Record<string, any>;
 }
 
 export class UpdateBookingDto {
@@ -81,12 +71,7 @@ export class UpdateBookingDto {
   @IsDate()
   @Type(() => Date)
   @IsOptional()
-  scheduledDate?: Date;
-
-  @ApiProperty({ example: '11:00 AM', required: false })
-  @IsString()
-  @IsOptional()
-  scheduledTime?: string;
+  scheduledAt?: Date;
 
   @ApiProperty({ example: 'Updated notes.', required: false })
   @IsString()
@@ -145,10 +130,7 @@ export class BookingResponseDto {
   status: BookingStatus;
 
   @ApiProperty({ required: false })
-  scheduledDate?: Date;
-
-  @ApiProperty({ required: false })
-  scheduledTime?: string;
+  scheduledAt?: Date;
 
   @ApiProperty({ required: false })
   notes?: string;

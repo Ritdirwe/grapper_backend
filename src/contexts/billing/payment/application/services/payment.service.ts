@@ -2,6 +2,9 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
+  BadGatewayException,
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -19,10 +22,31 @@ import {
 } from '../../domain/value-objects/payment-enums.vo';
 import {
   InitializePaymentDto,
+  PayableEntityType,
   VerifyPaymentDto,
   TransactionResponseDto,
   PaymentInitializationResponseDto,
 } from '../dto/payment.dto';
+
+type InternalPaymentInput = {
+  amount: number;
+  currency: string;
+  type: TransactionType;
+  email: string;
+  description: string;
+  bookingId?: string;
+  orderId?: string;
+  gatewayData?: Record<string, any>;
+};
+
+type ExpectedPayment = {
+  entityType: PayableEntityType;
+  entityId: string;
+  userId: string;
+  amount: number;
+  currency: 'NGN';
+  transactionType: TransactionType;
+};
 
 @Injectable()
 export class PaymentService {
@@ -43,123 +67,62 @@ export class PaymentService {
     dto: InitializePaymentDto,
     options?: { reference?: string; callbackUrl?: string },
   ): Promise<PaymentInitializationResponseDto> {
-    if (dto.orderId) {
-      const [order] = await this.dataSource.query(
-        'SELECT id, customer_id, amount FROM orders WHERE id = $1 LIMIT 1',
-        [dto.orderId],
-      );
+    const input = await this.resolvePaymentInput(userId, dto);
+    return this.initializeInternalPayment(userId, input, options);
+  }
 
-      if (!order) {
-        throw new NotFoundException('Order not found');
-      }
-
-      if (order.customer_id !== userId) {
-        throw new BadRequestException('Unauthorized');
-      }
-
-      if (!dto.amount) {
-        dto.amount = Number(order.amount);
-      }
-    }
-
-    const activeGateway = this.getActiveGateway();
-    if (dto.gateway && dto.gateway !== activeGateway) {
-      throw new BadRequestException(
-        `Payment gateway ${dto.gateway} is not active. Active gateway is ${activeGateway}`,
-      );
-    }
-
-    if (dto.savedPaymentMethodId && activeGateway !== PaymentGateway.FLUTTERWAVE) {
-      throw new BadRequestException('Saved payment methods are only supported for Flutterwave');
-    }
-
-    const selectedSavedMethod =
-      activeGateway === PaymentGateway.FLUTTERWAVE
-        ? dto.savedPaymentMethodId
-          ? await this.savedPaymentMethodService.getById(userId, dto.savedPaymentMethodId)
-          : await this.savedPaymentMethodService.findPreferred(userId)
-        : null;
-
-    if (selectedSavedMethod && selectedSavedMethod.gateway !== PaymentGateway.FLUTTERWAVE) {
-      throw new BadRequestException('Saved payment method is not supported for the active gateway');
-    }
-
-    if (dto.savedPaymentMethodId && !selectedSavedMethod) {
-      throw new NotFoundException('Saved payment method not found');
-    }
-
+  async initializeInternalPayment(
+    userId: string,
+    dto: InternalPaymentInput,
+    options?: { reference?: string; callbackUrl?: string },
+  ): Promise<PaymentInitializationResponseDto> {
     const reference = options?.reference || this.generateReference();
     let transaction = await this.transactionRepository.findOne({ where: { reference } });
+    const expectedMetadata = {
+      expectedEntityType: dto.orderId ? PayableEntityType.ORDER : PayableEntityType.BOOKING,
+      expectedEntityId: dto.orderId ?? dto.bookingId ?? '',
+      expectedAmount: dto.amount,
+      expectedCurrency: dto.currency,
+      email: dto.email,
+    };
     if (!transaction) {
+      const activeGateway = this.getActiveGateway();
       transaction = this.transactionRepository.create({
         reference,
         userId,
         type: dto.type,
         amount: dto.amount,
-        currency: dto.currency || 'NGN',
-        gateway: dto.gateway || PaymentGateway.PAYSTACK,
+        currency: dto.currency,
+        gateway: activeGateway,
         orderId: dto.orderId,
         bookingId: dto.bookingId,
         description: dto.description,
-        metadata: {
-          email: dto.email,
-          saveAuthorization: dto.saveAuthorization || false,
-          savedPaymentMethodId: selectedSavedMethod?.id || dto.savedPaymentMethodId || null,
-        },
+        metadata: expectedMetadata,
       });
     } else {
-      transaction.userId = userId;
-      transaction.type = dto.type;
-      transaction.amount = dto.amount;
-      transaction.currency = dto.currency || 'NGN';
-      transaction.gateway = dto.gateway || PaymentGateway.PAYSTACK;
-      transaction.orderId = dto.orderId;
-      transaction.bookingId = dto.bookingId;
-      transaction.description = dto.description;
-      transaction.metadata = {
-        ...(transaction.metadata || {}),
-        email: dto.email,
-        saveAuthorization: dto.saveAuthorization || false,
-        savedPaymentMethodId: selectedSavedMethod?.id || dto.savedPaymentMethodId || null,
-      };
+      if (
+        transaction.userId !== userId ||
+        transaction.status === TransactionStatus.COMPLETED ||
+        !this.expectedMetadataMatches(transaction, expectedMetadata)
+      ) {
+        throw new BadRequestException('Payment reference is not available');
+      }
     }
 
-    transaction.gateway = activeGateway;
-
     await this.transactionRepository.save(transaction);
-
     const gateway = this.getGateway(transaction.gateway);
     const initResult = await gateway.initializePayment({
       amount: dto.amount,
       email: dto.email,
       reference,
-      currency: dto.currency || 'NGN',
-      metadata: {
-        userId,
-        orderId: dto.orderId,
-        bookingId: dto.bookingId,
-        type: dto.type,
-        saveAuthorization: dto.saveAuthorization || false,
-        savedPaymentMethodId: selectedSavedMethod?.id || dto.savedPaymentMethodId || null,
-      },
+      currency: dto.currency,
+      metadata: { userId, orderId: dto.orderId, bookingId: dto.bookingId, type: dto.type },
       callbackUrl: options?.callbackUrl || this.configService.get('payment.callbackUrl'),
-      customer: dto.gatewayData?.customer,
-      saveAuthorization: dto.saveAuthorization || false,
-      paymentMethod:
-        selectedSavedMethod && transaction.gateway === PaymentGateway.FLUTTERWAVE
-          ? {
-              type: 'tokenized',
-              token: selectedSavedMethod.providerAuthorizationId,
-              authorizationCode: selectedSavedMethod.authorizationCode,
-            }
-          : dto.gatewayData?.paymentMethod,
     });
 
     if (initResult.gatewayReference) {
       transaction.gatewayReference = initResult.gatewayReference;
-      await this.transactionRepository.save(transaction);
     }
-
     transaction.markAsProcessing();
     await this.transactionRepository.save(transaction);
 
@@ -168,13 +131,80 @@ export class PaymentService {
       authorizationUrl: initResult.authorizationUrl,
       clientSecret: initResult.clientSecret,
       accessCode: initResult.accessCode,
-      processor: activeGateway,
+      processor: transaction.gateway,
       mode: initResult.clientSecret ? 'sdk' : 'redirect',
-      publicKey: this.getGatewayPublicKey(activeGateway),
+      publicKey: this.getGatewayPublicKey(transaction.gateway),
     };
   }
 
-  async verifyPayment(dto: VerifyPaymentDto): Promise<TransactionResponseDto> {
+  private expectedMetadataMatches(
+    transaction: Transaction,
+    expected: Record<string, unknown>,
+  ): boolean {
+    return (
+      transaction.metadata?.expectedEntityType === expected.expectedEntityType &&
+      transaction.metadata?.expectedEntityId === expected.expectedEntityId &&
+      Number(transaction.metadata?.expectedAmount) === Number(expected.expectedAmount) &&
+      String(transaction.metadata?.expectedCurrency || '').toUpperCase() ===
+        String(expected.expectedCurrency || '').toUpperCase()
+    );
+  }
+
+  private async resolveExpectedPayment(
+    userId: string,
+    dto: InitializePaymentDto,
+  ): Promise<ExpectedPayment> {
+    if (dto.entityType === PayableEntityType.ORDER) {
+      const [order] = await this.dataSource.query(
+        'SELECT id, customer_id, amount, currency, status FROM orders WHERE id = $1 LIMIT 1',
+        [dto.entityId],
+      );
+      if (!order) throw new NotFoundException('Order not found');
+      if (order.customer_id !== userId) throw new ForbiddenException('Not authorized to pay for this order');
+      if (order.status !== 'pending_payment') throw new BadRequestException('Order is not payable');
+      return {
+        entityType: PayableEntityType.ORDER,
+        entityId: order.id,
+        userId,
+        amount: Number(order.amount),
+        currency: 'NGN',
+        transactionType: TransactionType.ORDER_PAYMENT,
+      };
+    }
+    const [booking] = await this.dataSource.query(
+      'SELECT id, customer_id, amount, currency, status FROM bookings WHERE id = $1 LIMIT 1',
+      [dto.entityId],
+    );
+    if (!booking) throw new NotFoundException('Booking not found');
+    if (booking.customer_id !== userId) throw new ForbiddenException('Not authorized to pay for this booking');
+    if (['cancelled', 'completed', 'disputed'].includes(booking.status)) throw new BadRequestException('Booking is not payable');
+    return {
+      entityType: PayableEntityType.BOOKING,
+      entityId: booking.id,
+      userId,
+      amount: Number(booking.amount),
+      currency: 'NGN',
+      transactionType: TransactionType.BOOKING_PAYMENT,
+    };
+  }
+
+  private async resolvePaymentInput(userId: string, dto: InitializePaymentDto): Promise<InternalPaymentInput> {
+    const [user] = await this.dataSource.query('SELECT email FROM users WHERE id = $1 LIMIT 1', [userId]);
+    if (!user?.email) throw new NotFoundException('User not found');
+    const expected = await this.resolveExpectedPayment(userId, dto);
+    return {
+      amount: expected.amount,
+      currency: expected.currency,
+      type: expected.transactionType,
+      email: user.email,
+      description: `Payment for ${expected.entityType} ${expected.entityId}`,
+      ...(expected.entityType === PayableEntityType.ORDER
+        ? { orderId: expected.entityId }
+        : { bookingId: expected.entityId }),
+    };
+  }
+
+  async verifyPayment(userId: string, dto: VerifyPaymentDto): Promise<TransactionResponseDto> {
     const transaction = await this.transactionRepository.findOne({
       where: { reference: dto.reference },
     });
@@ -183,16 +213,13 @@ export class PaymentService {
       throw new NotFoundException('Transaction not found');
     }
 
-    const gateway = this.getGateway(transaction.gateway);
-    const referenceForGateway =
-      transaction.gatewayReference &&
-      (transaction.gateway === PaymentGateway.STRIPE || transaction.gateway === PaymentGateway.FLUTTERWAVE)
-        ? transaction.gatewayReference
-        : dto.reference;
+    if (transaction.userId !== userId) {
+      throw new ForbiddenException('You cannot verify this transaction');
+    }
 
-    const verifyResult = await gateway.verifyPayment(referenceForGateway);
+    const verifyResult = await this.verifyAtGateway(transaction);
 
-    if (verifyResult.success) {
+    if (verifyResult.success && this.gatewayValuesMatchExpected(transaction, verifyResult)) {
       transaction.markAsCompleted(
         verifyResult.gatewayReference,
         verifyResult.gatewayResponse,
@@ -206,7 +233,7 @@ export class PaymentService {
         await this.notifyOrderPaid(transaction.orderId, transaction.userId, dto.reference);
       }
     } else {
-      transaction.markAsFailed('Payment verification failed');
+      transaction.markAsFailed('Payment verification failed or mismatched amount/currency');
       await this.transactionRepository.save(transaction);
 
       await this.notificationOrchestratorService.notifyPayment(
@@ -218,6 +245,135 @@ export class PaymentService {
     }
 
     return this.mapToResponseDto(transaction);
+  }
+
+  private verifyAtGateway(transaction: Transaction) {
+    const reference = transaction.gateway === PaymentGateway.STRIPE || transaction.gateway === PaymentGateway.FLUTTERWAVE
+      ? transaction.gatewayReference || transaction.reference
+      : transaction.reference;
+    return this.getGateway(transaction.gateway).verifyPayment(reference);
+  }
+
+  async checkGatewayPayment(id: string) {
+    const transaction = await this.transactionRepository.findOneBy({ id });
+    if (!transaction) throw new NotFoundException('Transaction not found');
+    if (transaction.type !== TransactionType.BOOKING_PAYMENT && transaction.type !== TransactionType.ORDER_PAYMENT) {
+      throw new BadRequestException('Gateway payment verification is only available for booking and order payments');
+    }
+
+    try {
+      const result = await this.verifyAtGateway(transaction);
+      const rawRef = result.gatewayReference ? String(result.gatewayReference) : '';
+      const gatewayReferenceMasked = rawRef
+        ? rawRef.length <= 4
+          ? '••••'
+          : `••••${rawRef.slice(-4)}`
+        : null;
+      return {
+        gateway: transaction.gateway,
+        localStatus: transaction.status,
+        confirmed: result.success,
+        matchesExpected: this.gatewayValuesMatchExpected(transaction, result),
+        amount: Number.isFinite(result.amount) ? result.amount : null,
+        currency: /^[A-Z]{3}$/i.test(result.currency) ? result.currency.toUpperCase() : null,
+        gatewayReferenceMasked,
+        checkedAt: new Date().toISOString(),
+      };
+    } catch {
+      throw new BadGatewayException('Unable to confirm the payment with its gateway');
+    }
+  }
+
+  async rectifyTransaction(
+    id: string,
+    dto: { reason: string; action?: 'complete_from_gateway' | 'mark_failed' },
+    actor: { userId: string },
+  ) {
+    const transaction = await this.transactionRepository.findOneBy({ id });
+    if (!transaction) throw new NotFoundException('Transaction not found');
+    if (transaction.type !== TransactionType.BOOKING_PAYMENT && transaction.type !== TransactionType.ORDER_PAYMENT) {
+      throw new BadRequestException('Payment rectification is only available for booking and order payments');
+    }
+    if (transaction.status === TransactionStatus.COMPLETED || transaction.status === TransactionStatus.REFUNDED) {
+      throw new ConflictException('Transaction is already settled and cannot be rectified');
+    }
+
+    let verifyResult: Awaited<ReturnType<PaymentService['verifyAtGateway']>>;
+    try {
+      verifyResult = await this.verifyAtGateway(transaction);
+    } catch {
+      throw new BadGatewayException('Unable to confirm the payment with its gateway');
+    }
+
+    const previousStatus = transaction.status;
+    const action = dto.action ?? 'complete_from_gateway';
+    const matchesExpected = this.gatewayValuesMatchExpected(transaction, verifyResult);
+
+    if (action === 'complete_from_gateway') {
+      if (!verifyResult.success || !matchesExpected) {
+        throw new BadRequestException(
+          !verifyResult.success
+            ? 'Gateway did not confirm this payment; cannot complete transaction'
+            : 'Gateway amount or currency does not match expected transaction; cannot complete transaction',
+        );
+      }
+
+      transaction.markAsCompleted(verifyResult.gatewayReference, verifyResult.gatewayResponse);
+      await this.transactionRepository.save(transaction);
+
+      if (transaction.orderId) {
+        await this.markOrderAsPaid(transaction.orderId, transaction.reference);
+        await this.notifyOrderPaid(transaction.orderId, transaction.userId, transaction.reference);
+      }
+
+      if (transaction.bookingId) {
+        await this.handleBookingPaymentByType(transaction.bookingId, transaction.type, transaction.reference);
+      }
+    } else if (action === 'mark_failed') {
+      if (previousStatus !== TransactionStatus.PENDING && previousStatus !== TransactionStatus.PROCESSING) {
+        throw new BadRequestException('Only pending or processing transactions can be marked failed');
+      }
+      if (verifyResult.success) {
+        throw new BadRequestException('Gateway confirmed this payment; rectify from gateway instead of marking failed');
+      }
+      transaction.markAsFailed(`Admin rectification: ${dto.reason.trim()}`);
+      await this.transactionRepository.save(transaction);
+    }
+
+    try {
+      await this.transactionRepository.manager.query(
+        `INSERT INTO audit_logs (action, actor_id, target_type, target_id, metadata)
+         VALUES ($1, $2, $3, $4, $5::jsonb)`,
+        [
+          'PAYMENT_RECTIFIED',
+          actor.userId,
+          'transaction',
+          transaction.id,
+          JSON.stringify({
+            previousStatus,
+            newStatus: transaction.status,
+            rectificationAction: action,
+            reason: dto.reason.trim(),
+            gateway: transaction.gateway,
+            gatewayConfirmed: verifyResult.success,
+            matchesExpected,
+          }),
+        ],
+      );
+    } catch {
+      // Best-effort audit log insert; do not fail a committed rectification.
+    }
+
+    return {
+      transactionId: transaction.id,
+      reference: transaction.reference,
+      previousStatus,
+      status: transaction.status,
+      action,
+      gatewayConfirmed: verifyResult.success,
+      matchesExpected,
+      rectifiedAt: new Date().toISOString(),
+    };
   }
 
   async handleWebhook(
@@ -246,21 +402,24 @@ export class PaymentService {
         });
 
         if (transaction && transaction.status !== TransactionStatus.COMPLETED) {
-          transaction.markAsCompleted(data.reference, data);
+          const verifyResult = await this.paystackService.verifyPayment(data.reference);
+          if (!verifyResult.success || !this.gatewayValuesMatchExpected(transaction, verifyResult)) {
+            transaction.markAsFailed('Paystack verification failed or mismatched amount/currency');
+            await this.transactionRepository.save(transaction);
+            return;
+          }
+
+          transaction.markAsCompleted(verifyResult.gatewayReference, verifyResult.gatewayResponse);
           await this.transactionRepository.save(transaction);
 
           if (transaction.orderId) {
-            await this.markOrderAsPaid(transaction.orderId, data.reference);
-            await this.notifyOrderPaid(transaction.orderId, transaction.userId, data.reference);
+            await this.markOrderAsPaid(transaction.orderId, transaction.reference);
+            await this.notifyOrderPaid(transaction.orderId, transaction.userId, transaction.reference);
           }
 
           if (transaction.bookingId) {
-            await this.handleBookingPaymentByType(transaction.bookingId, transaction.type, data.reference);
+            await this.handleBookingPaymentByType(transaction.bookingId, transaction.type, transaction.reference);
           }
-        }
-
-        if (!transaction) {
-          await this.handleBookingPaymentByReference(data.reference);
         }
       }
       return;
@@ -291,15 +450,7 @@ export class PaymentService {
 
       try {
         const verifyResult = await this.flutterwaveService.verifyPayment(txRef);
-        const expectedAmount = Number(transaction.amount);
-        const expectedCurrency = transaction.currency;
-
-        const amountMatches = Number(verifyResult.amount) === Number(expectedAmount);
-        const currencyMatches =
-          String(verifyResult.currency || '').toUpperCase() ===
-          String(expectedCurrency || '').toUpperCase();
-
-        if (verifyResult.success && amountMatches && currencyMatches) {
+        if (verifyResult.success && this.gatewayValuesMatchExpected(transaction, verifyResult)) {
           transaction.markAsCompleted(
             verifyResult.gatewayReference,
             verifyResult.gatewayResponse,
@@ -340,6 +491,20 @@ export class PaymentService {
         );
       }
     }
+  }
+
+  private gatewayValuesMatchExpected(
+    transaction: Transaction,
+    result: { amount: number; currency: string },
+  ): boolean {
+    const expectedAmount = Number(transaction.metadata?.expectedAmount ?? transaction.amount);
+    const expectedCurrency = String(
+      transaction.metadata?.expectedCurrency ?? transaction.currency,
+    ).toUpperCase();
+    return (
+      Number(result.amount) === expectedAmount &&
+      String(result.currency || '').toUpperCase() === expectedCurrency
+    );
   }
 
   private async handleBookingPaymentByType(

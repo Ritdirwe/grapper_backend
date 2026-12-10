@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
+import { assertMarketplaceCommunication } from '@common/utils/marketplace-communication';
 import { Conversation } from '../../domain/entities/conversation.entity';
 import { ConversationParticipant } from '../../domain/entities/conversation-participant.entity';
 import { Message } from '../../domain/entities/message.entity';
@@ -31,6 +32,7 @@ export class ConversationService {
   ) {}
 
   async create(userId: string, dto: CreateConversationDto): Promise<ConversationResponseDto> {
+    assertMarketplaceCommunication(dto.name, dto.initialMessage);
     // Check if direct conversation already exists
     if (dto.participantIds.length === 1) {
       const otherUserId = dto.participantIds[0];
@@ -157,6 +159,7 @@ export class ConversationService {
       throw new BadRequestException('Cannot update direct conversations');
     }
 
+    assertMarketplaceCommunication(dto.name);
     if (dto.name !== undefined) conversation.name = dto.name;
     if (dto.groupAvatar !== undefined) conversation.groupAvatar = dto.groupAvatar;
 

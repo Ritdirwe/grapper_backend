@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Delete, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Delete, Body, Query, UseGuards, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { UserSearchService } from '../application/services/user-search.service';
 import { CreateUserSearchDto, UserSearchResponseDto, UserSearchQueryDto } from '../application/dto/user-search.dto';
@@ -69,7 +69,7 @@ export class UserSearchController {
   @ApiResponse({ status: 200, description: 'Search deleted' })
   async delete(
     @CurrentUser() user: User,
-    @Body('id') id: string,
+    @Param('id') id: string,
   ): Promise<void> {
     await this.userSearchService.delete(user.id, id);
   }

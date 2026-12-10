@@ -145,11 +145,38 @@ export class AuthService {
       user.email,
     );
 
+    // Welcome email (best-effort: never fail registration on mail delivery).
+    try {
+      await this.emailService.sendWelcomeEmail(user.email, dto.name || '');
+    } catch {
+      // Logged inside EmailService; registration outcome is unaffected.
+    }
+
     // Generate tokens
     return this.generateAuthResponse(user);
   }
 
   async login(dto: LoginDto, context?: AuthRequestContext): Promise<AuthResponseDto> {
+    const user = await this.validateCredentials(dto, context);
+
+    // Update last login
+    user.lastLoginAt = new Date();
+    await this.userRepository.save(user);
+
+    await this.authActivityService.log({
+      action: AuthActivityAction.LOGIN_SUCCESS,
+      userId: user.id,
+      email: user.email,
+      ipAddress: context?.ipAddress,
+      userAgent: context?.userAgent,
+    });
+
+    // Generate tokens
+    return this.generateAuthResponse(user);
+  }
+
+  /** Validate only: staff eligibility/MFA must precede any session issuance. */
+  async validateCredentials(dto: LoginDto, context?: AuthRequestContext): Promise<User> {
     // Find user
     const user = await this.userRepository.findOne({
       where: { email: dto.email },
@@ -221,20 +248,7 @@ export class AuthService {
       throw new UnauthorizedException('Account is not active');
     }
 
-    // Update last login
-    user.lastLoginAt = new Date();
-    await this.userRepository.save(user);
-
-    await this.authActivityService.log({
-      action: AuthActivityAction.LOGIN_SUCCESS,
-      userId: user.id,
-      email: user.email,
-      ipAddress: context?.ipAddress,
-      userAgent: context?.userAgent,
-    });
-
-    // Generate tokens
-    return this.generateAuthResponse(user);
+    return user;
   }
 
   async verifyEmail(
@@ -511,19 +525,10 @@ export class AuthService {
       throw new NotFoundException('User not found');
     }
 
-    let assignedRoles = await this.permissionsService.getUserRoles(userId, user.role);
+    const assignedRoles = await this.permissionsService.getUserRoles(userId, user.role);
 
     if (!assignedRoles.includes(dto.switchTo)) {
-      if (dto.switchTo === UserRole.ADMIN) {
-        throw new UnauthorizedException('Requested role is not assigned to this account');
-      }
-
-      await this.permissionsService.assignRoleToUser(userId, dto.switchTo);
-      assignedRoles = await this.permissionsService.getUserRoles(userId, user.role);
-
-      if (!assignedRoles.includes(dto.switchTo)) {
-        throw new UnauthorizedException('Requested role is not assigned to this account');
-      }
+      throw new UnauthorizedException('Requested role is not assigned to this account');
     }
 
     await this.permissionsService.setPrimaryRoleForUser(userId, dto.switchTo);

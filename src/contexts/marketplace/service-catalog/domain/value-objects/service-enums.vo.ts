@@ -18,3 +18,10 @@ export enum DeliveryType {
   ON_SITE = 'on_site',
   BOTH = 'both',
 }
+
+/** Moderation axis, independent of lifecycle ServiceStatus. */
+export enum ContentModerationStatus {
+  VISIBLE = 'visible',
+  HIDDEN = 'hidden',
+  REMOVED = 'removed',
+}

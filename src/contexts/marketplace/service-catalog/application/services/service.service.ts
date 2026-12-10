@@ -10,7 +10,7 @@ import { Repository } from 'typeorm';
 import { Service } from '../../domain/entities/service.entity';
 import { ServiceImage } from '../../domain/entities/service-image.entity';
 import { Category } from '../../domain/entities/category.entity';
-import { ServiceStatus } from '../../domain/value-objects/service-enums.vo';
+import { ServiceStatus, ContentModerationStatus } from '../../domain/value-objects/service-enums.vo';
 import { Booking } from '@contexts/marketplace/booking/domain/entities/booking.entity';
 import { BookingStatus } from '@contexts/marketplace/booking/domain/value-objects/booking-enums.vo';
 import {
@@ -106,7 +106,7 @@ export class ServiceService {
 
   async findById(id: string): Promise<ServiceResponseDto> {
     const service = await this.serviceRepository.findOne({
-      where: { id },
+      where: { id, moderationStatus: ContentModerationStatus.VISIBLE },
       relations: ['category'],
     });
 
@@ -130,7 +130,7 @@ export class ServiceService {
 
   async findBySlug(slug: string): Promise<ServiceResponseDto> {
     const service = await this.serviceRepository.findOne({
-      where: { slug },
+      where: { slug, moderationStatus: ContentModerationStatus.VISIBLE },
       relations: ['category'],
     });
 
@@ -176,6 +176,8 @@ export class ServiceService {
     const qb = this.serviceRepository.createQueryBuilder('service')
       .leftJoinAndSelect('service.category', 'category');
 
+    // Moderation-hidden/removed services are absent from every public search.
+    qb.andWhere('service.moderationStatus = :modStatus', { modStatus: ContentModerationStatus.VISIBLE });
     // Only active services for public search
     if (!providerId) {
       qb.andWhere('service.status = :status', { status: ServiceStatus.ACTIVE });

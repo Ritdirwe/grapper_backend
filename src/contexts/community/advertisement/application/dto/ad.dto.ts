@@ -42,6 +42,12 @@ export class CreateAdDto {
   @Min(0)
   budget: number;
 
+  @ApiProperty({ example: 'NGN', required: false, description: 'ISO currency for budget/costs; defaults to the platform default currency setting' })
+  @IsString()
+  @MaxLength(3)
+  @IsOptional()
+  currency?: string;
+
   @ApiProperty({ example: 50, required: false })
   @IsNumber()
   @IsOptional()
@@ -145,6 +151,24 @@ export class AdResponseDto {
   @ApiProperty()
   remainingBudget: number;
 
+  @ApiProperty({ example: 'NGN' })
+  currency: string;
+
+  @ApiProperty()
+  version: number;
+
+  @ApiProperty({ required: false })
+  reviewReason?: string;
+
+  @ApiProperty({ required: false })
+  reviewedBy?: string;
+
+  @ApiProperty({ required: false })
+  reviewedAt?: Date;
+
+  @ApiProperty({ required: false })
+  submittedAt?: Date;
+
   @ApiProperty()
   totalImpressions: number;
 
@@ -171,6 +195,11 @@ export class AdResponseDto {
 }
 
 export class AdTrackDto {
+  @ApiProperty({ required: false, description: 'Stable anonymous device identifier' })
+  @IsOptional()
+  @IsString()
+  deviceKey?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()

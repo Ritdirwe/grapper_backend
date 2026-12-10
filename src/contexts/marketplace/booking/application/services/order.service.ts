@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { assertMarketplaceCommunication } from '@common/utils/marketplace-communication';
 import { Order } from '../../domain/entities/order.entity';
 import { Milestone } from '../../domain/entities/milestone.entity';
 import { Service } from '@contexts/marketplace/service-catalog/domain/entities/service.entity';
@@ -32,6 +33,7 @@ export class OrderService {
   ) {}
 
   async create(customerId: string, dto: CreateOrderDto): Promise<OrderResponseDto> {
+    assertMarketplaceCommunication(dto.description, JSON.stringify(dto.requirements));
     const service = await this.serviceRepository.findOne({
       where: { id: dto.serviceId },
     });
@@ -127,6 +129,7 @@ export class OrderService {
       throw new BadRequestException('Can only update orders pending payment');
     }
 
+    assertMarketplaceCommunication(dto.description);
     Object.assign(order, dto);
     await this.orderRepository.save(order);
 

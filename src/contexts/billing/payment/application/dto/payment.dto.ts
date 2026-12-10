@@ -1,70 +1,30 @@
 import {
   IsString,
-  IsNumber,
   IsEnum,
   IsOptional,
-  IsEmail,
-  Min,
-  IsObject,
-  IsBoolean,
   IsUUID,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { TransactionType, PaymentGateway } from '../../domain/value-objects/payment-enums.vo';
 
+export enum PayableEntityType {
+  BOOKING = 'booking',
+  ORDER = 'order',
+}
+
 export class InitializePaymentDto {
-  @ApiProperty({ example: 5000, description: 'Amount in minor unit (e.g. kobo for NGN)', minimum: 100 })
-  @IsNumber()
-  @Min(100)
-  amount: number;
+  @ApiProperty({ enum: PayableEntityType })
+  @IsEnum(PayableEntityType)
+  entityType: PayableEntityType;
 
-  @ApiProperty({ example: 'NGN', required: false })
-  @IsString()
-  @IsOptional()
-  currency?: string;
-
-  @ApiProperty({ enum: TransactionType })
-  @IsEnum(TransactionType)
-  type: TransactionType;
-
-  @ApiProperty({ example: 'uuid-of-order', required: false })
-  @IsString()
-  @IsOptional()
-  orderId?: string;
-
-  @ApiProperty({ example: 'uuid-of-booking', required: false })
-  @IsString()
-  @IsOptional()
-  bookingId?: string;
-
-  @ApiProperty({ example: 'Payment for Logo Design', required: false })
-  @IsString()
-  @IsOptional()
-  description?: string;
-
-  @ApiProperty({ example: 'customer@example.com' })
-  @IsEmail()
-  email: string;
-
-  @ApiProperty({ enum: PaymentGateway, required: false })
-  @IsEnum(PaymentGateway)
-  @IsOptional()
-  gateway?: PaymentGateway;
-
-  @ApiProperty({ required: false, description: 'Gateway-specific initialization payload' })
-  @IsObject()
-  @IsOptional()
-  gatewayData?: Record<string, any>;
-
-  @ApiProperty({ required: false, description: 'Save the reusable authorization after a successful payment' })
-  @IsBoolean()
-  @IsOptional()
-  saveAuthorization?: boolean;
-
-  @ApiProperty({ required: false, description: 'Use a saved payment method for this payment' })
+  @ApiProperty({ example: 'uuid-of-booking-or-order' })
   @IsUUID()
+  entityId: string;
+
+  @ApiProperty({ example: 'card', required: false })
+  @IsString()
   @IsOptional()
-  savedPaymentMethodId?: string;
+  channel?: string;
 }
 
 export class VerifyPaymentDto {

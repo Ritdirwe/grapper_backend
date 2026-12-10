@@ -22,6 +22,7 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '@common/guards/permissions.guard';
+import { LegacyFinancialWriteGuard } from '@common/guards/legacy-financial-write.guard';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { AuthUser } from '@shared/types/auth-user.type';
 import { Permissions } from '@common/decorators/permissions.decorator';
@@ -171,6 +172,7 @@ export class BookingMilestoneController {
   }
 
   @Post(':milestoneId/approve')
+  @UseGuards(LegacyFinancialWriteGuard)
   @HttpCode(HttpStatus.OK)
   @Permissions(PERMISSIONS.MARKETPLACE_BOOKING_CUSTOMER_APPROVE)
   @ApiOperation({ summary: 'Approve milestone and release funds' })

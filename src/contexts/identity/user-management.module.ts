@@ -8,6 +8,7 @@ import { UserPreferences } from '@contexts/identity/user-management/domain/entit
 import { UserFollow } from '@contexts/identity/user-management/domain/entities/user-follow.entity';
 import { UserSearch } from '@contexts/identity/user-management/domain/entities/user-search.entity';
 import { VerificationRequest } from '@contexts/identity/user-management/domain/entities/verification-request.entity';
+import { StrikeEvent } from '@contexts/identity/user-management/domain/entities/strike-event.entity';
 import { User } from '@contexts/identity/domain/entities/user.entity';
 import { ProfileService } from '@contexts/identity/user-management/application/services/profile.service';
 import { ProfileReadService } from '@contexts/identity/user-management/application/services/profile-read.service';
@@ -16,6 +17,7 @@ import { PayoutMethodService } from '@contexts/identity/user-management/applicat
 import { PreferencesService } from '@contexts/identity/user-management/application/services/preferences.service';
 import { FollowService } from '@contexts/identity/user-management/application/services/follow.service';
 import { AdminUserService } from '@contexts/identity/user-management/application/services/admin-user.service';
+import { AdminVerificationDocumentsService } from '@contexts/identity/user-management/application/services/admin-verification-documents.service';
 import { UserSearchService } from '@contexts/identity/user-management/application/services/user-search.service';
 import { PROFILE_READ_CONTRACT } from '@shared/contracts/profile-read.contract';
 import { ProfileController } from '@contexts/identity/user-management/presentation/profile.controller';
@@ -25,6 +27,8 @@ import { PreferencesController } from '@contexts/identity/user-management/presen
 import { FollowController } from '@contexts/identity/user-management/presentation/follow.controller';
 import { AdminUserController } from '@contexts/identity/user-management/presentation/admin-user.controller';
 import { UserSearchController } from '@contexts/identity/user-management/presentation/user-search.controller';
+import { AuditModule } from '@infrastructure/audit/audit.module';
+import { NotificationModule } from '@contexts/community/notification/notification.module';
 
 @Module({
   imports: [
@@ -36,9 +40,12 @@ import { UserSearchController } from '@contexts/identity/user-management/present
       UserFollow,
       UserSearch,
       VerificationRequest,
+      StrikeEvent,
       User,
     ]),
     PaymentModule,
+    AuditModule,
+    NotificationModule,
   ],
   controllers: [
     ProfileController,
@@ -61,6 +68,7 @@ import { UserSearchController } from '@contexts/identity/user-management/present
     PreferencesService,
     FollowService,
     AdminUserService,
+    AdminVerificationDocumentsService,
     UserSearchService,
   ],
   exports: [
@@ -72,6 +80,7 @@ import { UserSearchController } from '@contexts/identity/user-management/present
     PreferencesService,
     FollowService,
     AdminUserService,
+    AdminVerificationDocumentsService,
     UserSearchService,
   ],
 })

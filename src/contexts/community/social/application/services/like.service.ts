@@ -8,7 +8,7 @@ import { Repository } from 'typeorm';
 import { Like } from '../../domain/entities/like.entity';
 import { Post } from '../../domain/entities/post.entity';
 import { Comment } from '../../domain/entities/comment.entity';
-import { LikeType } from '../../domain/value-objects/social-enums.vo';
+import { ContentModerationStatus, LikeType } from '../../domain/value-objects/social-enums.vo';
 import { LikePostDto, LikeResponseDto } from '../dto/social.dto';
 
 @Injectable()
@@ -25,7 +25,7 @@ export class LikeService {
   async likePost(postId: string, userId: string, dto: LikePostDto): Promise<LikeResponseDto> {
     const post = await this.postRepository.findOne({ where: { id: postId } });
 
-    if (!post) {
+    if (!post || post.moderationStatus !== ContentModerationStatus.VISIBLE) {
       throw new NotFoundException('Post not found');
     }
 
@@ -75,7 +75,7 @@ export class LikeService {
   async likeComment(commentId: string, userId: string, dto: LikePostDto): Promise<LikeResponseDto> {
     const comment = await this.commentRepository.findOne({ where: { id: commentId } });
 
-    if (!comment) {
+    if (!comment || comment.moderationStatus !== ContentModerationStatus.VISIBLE) {
       throw new NotFoundException('Comment not found');
     }
 

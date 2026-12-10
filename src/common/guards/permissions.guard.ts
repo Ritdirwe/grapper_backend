@@ -9,6 +9,7 @@ import { AuthUser } from '@shared/types/auth-user.type';
 import { PermissionsService } from '@common/authz/application/services/permissions.service';
 import { PERMISSIONS_META_KEY } from '@common/decorators/permissions.decorator';
 import { PermissionKey } from '@common/authz/permissions.enum';
+import { VERIFIED_STAFF_SESSION } from '@shared/contracts/staff-session.contract';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -18,6 +19,8 @@ export class PermissionsGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // The global boundary has already evaluated the current staff allowlist.
+    if (context.switchToHttp().getRequest()[VERIFIED_STAFF_SESSION] === true) return true;
     const isPublic = this.reflector.getAllAndOverride<boolean>('isPublic', [
       context.getHandler(),
       context.getClass(),

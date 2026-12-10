@@ -129,6 +129,10 @@ export class Booking extends BaseEntity {
   @Column({ name: 'correction_fee', type: 'decimal', precision: 12, scale: 2, default: 0 })
   correctionFee: number;
 
+  /** Optimistic-concurrency version for staff status transitions (Task 09). */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
   // Customer approval
   @Column({ name: 'customer_approved', default: false })
   customerApproved: boolean;

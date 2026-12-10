@@ -11,6 +11,7 @@ import {
   Query,
   Headers,
   ParseUUIDPipe,
+  Req,
 } from '@nestjs/common';
 import { PayoutService } from '../application/services/payout.service';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../application/dto/payout.dto';
 import { JwtAuthGuard } from '@common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '@common/guards/permissions.guard';
+import { LegacyFinancialWriteGuard } from '@common/guards/legacy-financial-write.guard';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { AuthUser } from '@shared/types/auth-user.type';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -33,6 +35,7 @@ import { Permissions } from '@common/decorators/permissions.decorator';
 import { PERMISSIONS } from '@common/authz/permissions.enum';
 import { PaymentGateway } from '../domain/value-objects/payment-enums.vo';
 import { PayoutReleaseService } from '../application/services/payout-release.service';
+import { PaymentWebhookLogService } from '../application/services/payment-webhook-log.service';
 import { PayoutReleaseSourceType } from '../domain/entities/payout-release.entity';
 
 @ApiTags('Provider Payouts')
@@ -45,6 +48,7 @@ export class PayoutController {
     private readonly paystackService: PaystackService,
     private readonly flutterwaveService: FlutterwaveService,
     private readonly payoutReleaseService: PayoutReleaseService,
+    private readonly webhookLog: PaymentWebhookLogService,
   ) {}
 
   @Public()
@@ -88,18 +92,8 @@ export class PayoutController {
     return this.payoutService.getProviderPayouts(user.id);
   }
 
-  @Get(':id')
-  @ApiOperation({ summary: 'Get payout details by ID' })
-  @Permissions(PERMISSIONS.BILLING_PAYOUT_DETAIL_READ_SELF)
-  @ApiResponse({ status: 200, type: PayoutResponseDto })
-  async getPayout(
-    @CurrentUser() user: AuthUser,
-    @Param('id', new ParseUUIDPipe()) id: string,
-  ): Promise<PayoutResponseDto> {
-    return this.payoutService.getPayout(id, user.id);
-  }
-
   @Post()
+  @UseGuards(LegacyFinancialWriteGuard)
   @ApiOperation({ summary: 'Request a new payout' })
   @Permissions(PERMISSIONS.BILLING_PAYOUT_CREATE_SELF)
   @ApiResponse({ status: 201, type: PayoutResponseDto })
@@ -116,6 +110,17 @@ export class PayoutController {
   @ApiResponse({ status: 200, type: [PayoutReleaseResponseDto] })
   async getMyReleases(@CurrentUser() user: AuthUser): Promise<PayoutReleaseResponseDto[]> {
     return this.payoutReleaseService.listReleasesForProvider(user.id);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get payout details by ID' })
+  @Permissions(PERMISSIONS.BILLING_PAYOUT_DETAIL_READ_SELF)
+  @ApiResponse({ status: 200, type: PayoutResponseDto })
+  async getPayout(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<PayoutResponseDto> {
+    return this.payoutService.getPayout(id, user.id);
   }
 
   @Get('releases/admin')
@@ -138,6 +143,7 @@ export class PayoutController {
   }
 
   @Post('releases/admin')
+  @UseGuards(LegacyFinancialWriteGuard)
   @ApiOperation({ summary: 'Create payout release (Admin)' })
   @Permissions(PERMISSIONS.BILLING_PAYOUT_RELEASE_CREATE_ADMIN)
   @ApiResponse({ status: 201, type: PayoutReleaseResponseDto })
@@ -149,6 +155,7 @@ export class PayoutController {
   }
 
   @Post(':id/process')
+  @UseGuards(LegacyFinancialWriteGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Process a payout (Admin only/Internal)' })
   @Permissions(PERMISSIONS.BILLING_PAYOUT_PROCESS_ADMIN)
@@ -165,8 +172,11 @@ export class PayoutController {
   async flutterwavePayoutWebhook(
     @Body() payload: any,
     @Headers('flutterwave-signature') signature?: string,
+    @Req() request?: { rawBody?: Buffer | string },
   ): Promise<{ message: string }> {
-    await this.payoutService.handleFlutterwavePayoutWebhook(payload, signature);
+    await this.webhookLog.capture(PaymentGateway.FLUTTERWAVE, 'payout', payload, () =>
+      this.payoutService.handleFlutterwavePayoutWebhook(payload, signature, request?.rawBody),
+    );
     return { message: 'Webhook processed' };
   }
 

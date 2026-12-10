@@ -67,6 +67,28 @@ export class SupportTicket extends BaseEntity {
   @Column({ name: 'closed_at', type: 'timestamp', nullable: true })
   closedAt?: Date;
 
+  /** Active staff member responsible for this case (Task 11). */
+  @Column({ name: 'assigned_to', type: 'uuid', nullable: true })
+  assignedTo?: string;
+
+  @Column({ name: 'escalation_level', type: 'int', default: 0 })
+  escalationLevel: number;
+
+  @Column({ name: 'escalated_at', type: 'timestamp', nullable: true })
+  escalatedAt?: Date;
+
+  /** Optimistic-concurrency version for staff transitions. */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
+  /** First customer-visible staff reply (public-response SLA anchor). */
+  @Column({ name: 'first_response_at', type: 'timestamp', nullable: true })
+  firstResponseAt?: Date;
+
+  /** Latest customer-visible staff reply. Internal notes never move this. */
+  @Column({ name: 'last_public_reply_at', type: 'timestamp', nullable: true })
+  lastPublicReplyAt?: Date;
+
   @OneToMany(() => SupportTicketMessage, (message) => message.ticket)
   messages?: SupportTicketMessage[];
 }

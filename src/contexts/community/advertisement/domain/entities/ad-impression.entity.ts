@@ -35,6 +35,9 @@ export class AdImpression extends BaseEntity {
   @Column({ name: 'user_agent', nullable: true })
   userAgent?: string;
 
+  @Column({ name: 'device_key', nullable: true })
+  deviceKey?: string;
+
   @Column({ type: 'decimal', precision: 10, scale: 4, default: 0 })
   cost: number;
 }

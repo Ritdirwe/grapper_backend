@@ -18,16 +18,30 @@ import { PaymentController } from './presentation/payment.controller';
 import { SavedPaymentMethodController } from './presentation/saved-payment-method.controller';
 import { PayoutController } from './presentation/payout.controller';
 import { PayoutRelease } from './domain/entities/payout-release.entity';
+import { Refund } from './domain/entities/refund.entity';
+import { PayoutEligibilityService } from './application/services/payout-eligibility.service';
+import { FinancialOperationsService } from './application/services/financial-operations.service';
+import { AdminFinanceReadService } from './application/services/admin-finance-read.service';
+import { PaymentWebhookLogService } from './application/services/payment-webhook-log.service';
+import { AdminFinanceController } from './presentation/admin-finance.controller';
+import { AdminRefundsController } from './presentation/admin-refunds.controller';
+import { AdminPayoutsController } from './presentation/admin-payouts.controller';
+import { AdminOperationRequest } from '@infrastructure/operations/domain/entities/admin-operation-request.entity';
+import { financeOperationModuleRegistration } from '@infrastructure/operations/finance-operation-module-registration';
 import { NotificationModule } from '@contexts/community/notification/notification.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Transaction, SavedPaymentMethod, Payout, PayoutMethod, PayoutRelease, Profile]), HttpModule, NotificationModule],
-  controllers: [PaymentController, SavedPaymentMethodController, PayoutController],
+  imports: [TypeOrmModule.forFeature([Transaction, SavedPaymentMethod, Payout, PayoutMethod, PayoutRelease, Profile, Refund, AdminOperationRequest]), HttpModule, NotificationModule, financeOperationModuleRegistration()],
+  controllers: [PaymentController, SavedPaymentMethodController, PayoutController, AdminFinanceController, AdminRefundsController, AdminPayoutsController],
   providers: [
     PaymentService,
     SavedPaymentMethodService,
     PayoutService,
     PayoutReleaseService,
+    PayoutEligibilityService,
+    FinancialOperationsService,
+    AdminFinanceReadService,
+    PaymentWebhookLogService,
     PaystackService,
     StripeService,
     StripeMobileGatewayService,
@@ -38,6 +52,8 @@ import { NotificationModule } from '@contexts/community/notification/notificatio
     SavedPaymentMethodService,
     PayoutService,
     PayoutReleaseService,
+    PayoutEligibilityService,
+    FinancialOperationsService,
     PaystackService,
     StripeService,
     StripeMobileGatewayService,

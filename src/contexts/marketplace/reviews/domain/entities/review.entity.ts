@@ -10,6 +10,13 @@ export enum ReviewType {
   PROVIDER = 'provider',
 }
 
+/** Moderation tombstone state. Removed rows stay auditable but leave public reads/aggregates. */
+export enum ReviewModerationStatus {
+  VISIBLE = 'visible',
+  HIDDEN = 'hidden',
+  REMOVED = 'removed',
+}
+
 @Entity('reviews')
 @Index(['serviceId'])
 @Index(['userId'])
@@ -53,4 +60,20 @@ export class Review extends BaseEntity {
 
   @Column('jsonb', { default: [] })
   helpfulUserIds: string[]; // Track users who found it helpful to prevent duplicates
+
+  @Column({ name: 'moderation_status', type: 'varchar', length: 20, default: ReviewModerationStatus.VISIBLE })
+  moderationStatus: ReviewModerationStatus;
+
+  @Column({ name: 'moderated_at', type: 'timestamp', nullable: true })
+  moderatedAt?: Date;
+
+  @Column({ name: 'moderated_by', type: 'uuid', nullable: true })
+  moderatedBy?: string;
+
+  @Column({ name: 'moderation_reason', type: 'text', nullable: true })
+  moderationReason?: string;
+
+  /** Optimistic-concurrency version for moderation transitions. */
+  @Column({ type: 'int', default: 1 })
+  version: number;
 }

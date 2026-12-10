@@ -25,6 +25,8 @@ import { BookingFileController } from './presentation/booking-file.controller';
 import { BookingChatController } from './presentation/booking-chat.controller';
 import { BookingMilestoneController } from './presentation/booking-milestone.controller';
 import { BookingMilestoneService } from './application/services/booking-milestone.service';
+import { AdminBookingOperationsService } from './application/services/admin-booking-operations.service';
+import { BOOKING_OPERATIONS_CONTRACT } from '@shared/contracts/booking-operations.contract';
 
 @Module({
   imports: [
@@ -53,7 +55,14 @@ import { BookingMilestoneService } from './application/services/booking-mileston
     BookingChatController,
     BookingMilestoneController,
   ],
-  providers: [BookingService, BookingFileService, BookingChatService, OrderService, BookingMilestoneService],
-  exports: [BookingService, BookingFileService, BookingChatService, OrderService, BookingMilestoneService],
+  providers: [
+    BookingService, BookingFileService, BookingChatService, OrderService, BookingMilestoneService,
+    AdminBookingOperationsService,
+    { provide: BOOKING_OPERATIONS_CONTRACT, useExisting: AdminBookingOperationsService },
+  ],
+  exports: [
+    BookingService, BookingFileService, BookingChatService, OrderService, BookingMilestoneService,
+    AdminBookingOperationsService, BOOKING_OPERATIONS_CONTRACT,
+  ],
 })
 export class BookingModule {}

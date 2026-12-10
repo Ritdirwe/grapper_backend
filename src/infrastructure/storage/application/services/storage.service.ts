@@ -20,7 +20,7 @@ export class StorageService {
     return this.provider.delete(path);
   }
 
-  async getUrl(path: string): Promise<string> {
-    return this.provider.getSignedUrl(path);
+  async getUrl(path: string, expiresInSeconds?: number): Promise<string> {
+    return this.provider.getSignedUrl(path, expiresInSeconds);
   }
 }

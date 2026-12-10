@@ -3,6 +3,7 @@ import {
   IsEnum,
   IsOptional,
   MaxLength,
+  MinLength,
   IsUUID,
   IsNumber,
   IsInt,
@@ -14,7 +15,7 @@ import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { ReportReason, ReportStatus } from '../../domain/value-objects/moderation-enums.vo';
 import { BookingStatus } from '@contexts/marketplace/booking/domain/value-objects/booking-enums.vo';
-import { ReviewType } from '@contexts/marketplace/reviews/domain/entities/review.entity';
+import { ReviewModerationStatus, ReviewType } from '@contexts/marketplace/reviews/domain/entities/review.entity';
 
 export class CreateReportDto {
   @ApiProperty({ example: 'post' })
@@ -37,8 +38,8 @@ export class CreateReportDto {
 }
 
 export class ResolveReportDto {
-  @ApiProperty({ enum: ReportStatus })
-  @IsEnum(ReportStatus)
+  @ApiProperty({ enum: [ReportStatus.RESOLVED, ReportStatus.DISMISSED] })
+  @IsIn([ReportStatus.RESOLVED, ReportStatus.DISMISSED])
   status: ReportStatus;
 
   @ApiProperty({ example: 'Target post has been removed.', required: false, maxLength: 1000 })
@@ -46,6 +47,22 @@ export class ResolveReportDto {
   @IsOptional()
   @MaxLength(1000)
   resolutionNotes?: string;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by the moderator' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+}
+
+export class ReportReporterDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ required: false, description: 'Null when the viewer lacks user-management read' })
+  email?: string | null;
+
+  @ApiProperty({ description: 'True when reporter identity is masked for this viewer' })
+  masked: boolean;
 }
 
 export class ReportResponseDto {
@@ -84,6 +101,12 @@ export class ReportResponseDto {
 
   @ApiProperty()
   updatedAt: Date;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version for resolution' })
+  version: number;
+
+  @ApiProperty({ required: false, type: ReportReporterDto })
+  reporter?: ReportReporterDto;
 }
 
 export class SystemStatsDto {
@@ -170,11 +193,16 @@ export class AdminUpdateBookingStatusDto {
   @IsIn([BookingStatus.CANCELLED, BookingStatus.DISPUTED])
   status: BookingStatus;
 
-  @ApiProperty({ required: false, example: 'Fraud suspected' })
+  @ApiProperty({ example: 'Fraud suspected' })
   @IsString()
-  @MaxLength(500)
-  @IsOptional()
-  reason?: string;
+  @MinLength(1)
+  @MaxLength(1000)
+  reason: string;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by staff' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
 }
 
 export class AdminPaymentListDto {
@@ -227,18 +255,32 @@ export class AdminReviewsQueryDto {
   @IsOptional()
   limit?: number;
 
-  @ApiProperty({ required: false, example: 'customer' })
-  @IsString()
+  @ApiProperty({ required: false, enum: ReviewType })
+  @IsEnum(ReviewType)
   @IsOptional()
-  reviewType?: string;
+  reviewType?: ReviewType;
+
+  @ApiProperty({ required: false, enum: ['visible', 'hidden', 'removed'] })
+  @IsIn(['visible', 'hidden', 'removed'])
+  @IsOptional()
+  moderationStatus?: string;
 }
 
-export class AdminReviewListDto {
-  @ApiProperty({ isArray: true })
-  reviews: Record<string, unknown>[];
+export class ModerateReviewDto {
+  @ApiProperty({ enum: ['hide', 'restore', 'remove'] })
+  @IsIn(['hide', 'restore', 'remove'])
+  action: 'hide' | 'restore' | 'remove';
 
-  @ApiProperty()
-  total: number;
+  @ApiProperty({ example: 'Policy-violating content' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason: string;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by the moderator' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
 }
 
 export class AdminReviewResponseDto {
@@ -274,6 +316,35 @@ export class AdminReviewResponseDto {
 
   @ApiProperty()
   updatedAt: Date;
+
+  @ApiProperty({ enum: ['visible', 'hidden', 'removed'] })
+  moderationStatus: string;
+
+  @ApiProperty({ required: false })
+  moderatedAt?: Date;
+
+  @ApiProperty({ required: false })
+  moderatedBy?: string;
+
+  @ApiProperty({ required: false })
+  moderationReason?: string;
+
+  @ApiProperty({ required: false, description: 'Author email, only with user-management read' })
+  authorEmail?: string | null;
+
+  @ApiProperty({ required: false })
+  serviceTitle?: string;
+
+  @ApiProperty()
+  version: number;
+}
+
+export class AdminReviewListDto {
+  @ApiProperty({ isArray: true, type: AdminReviewResponseDto })
+  reviews: AdminReviewResponseDto[];
+
+  @ApiProperty()
+  total: number;
 }
 
 export class OverviewTotalsDto {

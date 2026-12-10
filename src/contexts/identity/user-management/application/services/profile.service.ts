@@ -8,6 +8,7 @@ import { SubmitVerificationDto, VerificationResponseDto } from '../dto/verificat
 import { StripeService } from '@contexts/billing/payment/infrastructure/gateways/stripe.service';
 import { VerificationRequest } from '../../domain/entities/verification-request.entity';
 import { VerificationStatus } from '../../domain/value-objects/user-enums.vo';
+import { PublicProfileDto } from '../dto/public-profile.dto';
 
 @Injectable()
 export class ProfileService {
@@ -53,7 +54,7 @@ export class ProfileService {
     return this.mapToResponseDto(profile, latestVerification);
   }
 
-  async getPublicProfile(userId: string): Promise<ProfileResponseDto> {
+  async getPublicProfile(userId: string): Promise<PublicProfileDto> {
     const profile = await this.profileRepository.findOne({
       where: { userId },
     });
@@ -62,8 +63,22 @@ export class ProfileService {
       throw new NotFoundException('Profile not found');
     }
 
-    const latestVerification = await this.getLatestVerification(profile.id);
-    return this.mapToResponseDto(profile, latestVerification);
+    const provider = await this.providerRepository.findOne({ where: { userId } });
+    return {
+      id: profile.userId,
+      displayName: profile.displayName || profile.fullName || 'User',
+      avatarUrl: profile.avatarUrl,
+      ...(provider
+        ? {
+            provider: {
+              businessName: provider.businessName,
+              rating: Number(provider.averageRating),
+              reviewCount: provider.totalReviews,
+              skills: provider.skills || [],
+            },
+          }
+        : {}),
+    };
   }
 
   async submitVerification(

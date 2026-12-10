@@ -1,5 +1,5 @@
 
-import { IsString, IsNumber, Min, Max, IsOptional } from 'class-validator';
+import { IsString, IsNumber, Min, Max, IsOptional, IsUUID } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { ReviewType } from '../../domain/entities/review.entity';
 
@@ -7,6 +7,10 @@ export class CreateReviewDto {
   @ApiProperty()
   @IsString()
   serviceId: string;
+
+  @ApiProperty()
+  @IsUUID()
+  bookingId: string;
 
   @ApiProperty({ minimum: 1, maximum: 5 })
   @IsNumber()

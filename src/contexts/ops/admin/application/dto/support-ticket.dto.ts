@@ -1,6 +1,7 @@
 import {
   IsEnum,
   IsInt,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -67,6 +68,59 @@ export class UpdateSupportTicketStatusDto {
   @ApiProperty({ enum: SupportTicketStatus })
   @IsEnum(SupportTicketStatus)
   status: SupportTicketStatus;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by staff' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+
+  @ApiProperty({ required: false, example: 'Customer confirmed resolution' })
+  @IsString()
+  @MaxLength(1000)
+  @IsOptional()
+  reason?: string;
+}
+
+export class AssignSupportTicketDto {
+  @ApiProperty({ required: false, description: 'Active staff user UUID, or null to unassign' })
+  @IsUUID()
+  @IsOptional()
+  assigneeUserId?: string | null;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by staff' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+}
+
+export class EscalateSupportTicketDto {
+  @ApiProperty({ example: 'SLA breach risk: no public reply for 48h' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason: string;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by staff' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+}
+
+export class UpdateSupportTicketPriorityDto {
+  @ApiProperty({ enum: SupportTicketPriority })
+  @IsEnum(SupportTicketPriority)
+  priority: SupportTicketPriority;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by staff' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+
+  @ApiProperty({ required: false })
+  @IsString()
+  @MaxLength(1000)
+  @IsOptional()
+  reason?: string;
 }
 
 export class SupportTicketQueryDto {
@@ -100,6 +154,22 @@ export class SupportTicketQueryDto {
   @IsOptional()
   @MaxLength(120)
   search?: string;
+
+  @ApiProperty({ required: false, enum: SupportTicketPriority })
+  @IsEnum(SupportTicketPriority)
+  @IsOptional()
+  priority?: SupportTicketPriority;
+
+  @ApiProperty({ required: false, description: 'Staff UUID or the literal "unassigned"' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(120)
+  assignedTo?: string;
+
+  @ApiProperty({ required: false, enum: ['recent', 'priority', 'oldest_open'], default: 'recent' })
+  @IsIn(['recent', 'priority', 'oldest_open'])
+  @IsOptional()
+  sort?: 'recent' | 'priority' | 'oldest_open';
 }
 
 export class SupportTicketMessageResponseDto {
@@ -164,6 +234,24 @@ export class SupportTicketResponseDto {
 
   @ApiProperty()
   updatedAt: Date;
+
+  @ApiProperty({ required: false })
+  assignedTo?: string;
+
+  @ApiProperty()
+  escalationLevel: number;
+
+  @ApiProperty({ required: false })
+  escalatedAt?: Date;
+
+  @ApiProperty()
+  version: number;
+
+  @ApiProperty({ required: false })
+  firstResponseAt?: Date;
+
+  @ApiProperty({ required: false })
+  lastPublicReplyAt?: Date;
 }
 
 export class SupportTicketDetailResponseDto {

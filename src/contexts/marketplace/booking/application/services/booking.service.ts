@@ -28,9 +28,10 @@ import {
   RequestCorrectionDto,
 } from '../dto/booking.dto';
 import { CreateCheckoutDto, CheckoutResponseDto } from '../dto/checkout.dto';
+import { assertMarketplaceCommunication } from '@common/utils/marketplace-communication';
 import { PaymentService } from '@contexts/billing/payment/application/services/payment.service';
 import { TransactionType } from '@contexts/billing/payment/domain/value-objects/payment-enums.vo';
-import { VerifyPaymentDto } from '@contexts/billing/payment/application/dto/payment.dto';
+import { PayableEntityType, VerifyPaymentDto } from '@contexts/billing/payment/application/dto/payment.dto';
 import { EmailService } from '@infrastructure/email/email.service';
 import { NotificationOrchestratorService } from '@contexts/community/notification/application/services/notification-orchestrator.service';
 import { NotificationCategory } from '@contexts/community/notification/application/dto/notification-event.dto';
@@ -60,12 +61,17 @@ export class BookingService {
   ) {}
 
   async create(userId: string, dto: CreateBookingDto): Promise<BookingCreateResponseDto> {
+    assertMarketplaceCommunication(dto.notes, dto.location);
     const service = await this.serviceRepository.findOne({
       where: { id: dto.serviceId },
     });
 
     if (!service) {
       throw new NotFoundException('Service not found');
+    }
+
+    if (service.moderationStatus && service.moderationStatus !== 'visible') {
+      throw new BadRequestException('Service is not available for booking');
     }
 
     if (service.providerId === userId) {
@@ -95,8 +101,10 @@ export class BookingService {
       this.configService.get<string>('app.frontendUrl') ||
       '';
 
+    const { scheduledAt, ...bookingDetails } = dto;
     const booking = this.bookingRepository.create({
-      ...dto,
+      ...bookingDetails,
+      scheduledDate: scheduledAt,
       customerId: userId,
       providerId: service.providerId,
       serviceId: service.id,
@@ -149,58 +157,15 @@ export class BookingService {
     bookingId: string,
     dto: CreateCheckoutDto,
   ): Promise<CheckoutResponseDto> {
-    const booking = await this.bookingRepository.findOne({
-      where: { id: bookingId },
-      relations: ['service'],
-    });
-
-    if (!booking || booking.customerId !== userId) {
-      throw new ForbiddenException('Not authorized');
-    }
-
-    if (booking.status !== BookingStatus.CONFIRMED) {
-      throw new BadRequestException('Booking must be confirmed before checkout');
-    }
-
-    if (dto.paymentMeta.bookingId !== booking.id) {
-      throw new BadRequestException('Payment metadata does not match booking');
-    }
-
-    const callbackUrl =
-      dto.callbackUrl ||
-      booking.metadata?.callbackUrl ||
-      this.configService.get<string>('payment.flutterwave.callbackUrl') ||
-      this.configService.get<string>('payment.callbackUrl') ||
-      this.configService.get<string>('app.frontendUrl') ||
-      '';
-    const email = dto.paymentMeta.email || (await this.getUserEmail(userId));
-    const referenceCode = booking.referenceCode || this.generateReference();
-
-    if (!booking.referenceCode) {
-      booking.referenceCode = referenceCode;
-      await this.bookingRepository.save(booking);
-    }
-
     const init = await this.paymentService.initializePayment(
       userId,
       {
-        amount: Number(booking.amount),
-        currency: booking.currency || 'NGN',
-        type: TransactionType.BOOKING_PAYMENT,
-        bookingId: booking.id,
-        description:
-          dto.paymentMeta.description || `${booking.service.title} - Booking Payment`,
-        email,
-        gatewayData: dto.paymentMeta.gatewayData || booking.metadata?.flutterwave,
+        entityType: PayableEntityType.BOOKING,
+        entityId: bookingId,
+        channel: dto.channel,
       },
-      {
-        reference: referenceCode,
-        callbackUrl,
-      },
+      dto.callbackUrl ? { callbackUrl: dto.callbackUrl } : undefined,
     );
-
-    booking.paystackReference = init.reference;
-    await this.bookingRepository.save(booking);
 
     return {
       url: init.authorizationUrl,
@@ -214,9 +179,9 @@ export class BookingService {
     };
   }
 
-  async verifyPaystackPayment(reference: string) {
+  async verifyPaystackPayment(userId: string, reference: string) {
     const dto: VerifyPaymentDto = { reference };
-    return this.paymentService.verifyPayment(dto);
+    return this.paymentService.verifyPayment(userId, dto);
   }
 
   async createPaystackCorrectionPayment(userId: string, bookingId: string): Promise<CheckoutResponseDto> {
@@ -247,7 +212,7 @@ export class BookingService {
 
     const reference = `${booking.referenceCode}-correction-${pendingCorrection.correctionNumber}`;
 
-    const init = await this.paymentService.initializePayment(
+    const init = await this.paymentService.initializeInternalPayment(
       userId,
       {
         amount: correctionFee,
@@ -296,7 +261,7 @@ export class BookingService {
     const commissionAmount = booking.platformFee || 0;
     const referenceCode = `${booking.referenceCode}-commission`;
 
-    const init = await this.paymentService.initializePayment(
+    const init = await this.paymentService.initializeInternalPayment(
       userId,
       {
         amount: commissionAmount,
@@ -372,7 +337,12 @@ export class BookingService {
       throw new BadRequestException('Can only update pending bookings');
     }
 
-    Object.assign(booking, dto);
+    assertMarketplaceCommunication(dto.notes, dto.location);
+    const { scheduledAt, ...bookingDetails } = dto;
+    Object.assign(booking, bookingDetails);
+    if (scheduledAt !== undefined) {
+      booking.scheduledDate = scheduledAt;
+    }
     await this.bookingRepository.save(booking);
 
     return this.mapToResponseDto(booking);
@@ -779,8 +749,7 @@ export class BookingService {
       providerId: booking.providerId,
       serviceId: booking.serviceId,
       status: booking.status,
-      scheduledDate: booking.scheduledDate,
-      scheduledTime: booking.scheduledTime,
+      scheduledAt: booking.scheduledDate,
       notes: booking.notes,
       location: booking.location,
       requirements: booking.requirements,

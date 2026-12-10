@@ -7,6 +7,7 @@ import { Repository } from 'typeorm';
 import { Share } from '../../domain/entities/share.entity';
 import { Post } from '../../domain/entities/post.entity';
 import { SharePostDto, ShareResponseDto } from '../dto/social.dto';
+import { ContentModerationStatus } from '../../domain/value-objects/social-enums.vo';
 
 @Injectable()
 export class ShareService {
@@ -20,7 +21,7 @@ export class ShareService {
   async sharePost(postId: string, userId: string, dto: SharePostDto): Promise<ShareResponseDto> {
     const post = await this.postRepository.findOne({ where: { id: postId } });
 
-    if (!post) {
+    if (!post || post.moderationStatus !== ContentModerationStatus.VISIBLE) {
       throw new NotFoundException('Post not found');
     }
 

@@ -4,8 +4,10 @@ import {
   Post,
   Put,
   Param,
+  ParseUUIDPipe,
   Body,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { AdminService } from '../application/services/admin.service';
@@ -18,6 +20,7 @@ import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { AuthUser } from '@shared/types/auth-user.type';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { PERMISSIONS } from '@common/authz/permissions.enum';
+import { VerifiedStaffContext } from '@shared/contracts/staff-session.contract';
 
 @ApiTags('Admin Moderation')
 @Controller('moderation')
@@ -54,15 +57,28 @@ export class ModerationController {
   }
 
   @ApiBearerAuth()
+  @Get('reports/:id')
+  @Permissions(PERMISSIONS.OPS_MODERATION_REPORT_READ)
+  @ApiOperation({ summary: 'Get report detail with role-masked reporter identity' })
+  @ApiResponse({ status: 200, type: ReportResponseDto })
+  async getReportDetail(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() request: { staff: VerifiedStaffContext },
+  ): Promise<ReportResponseDto> {
+    return this.adminService.getReportDetail(id, request.staff?.permissions ?? []);
+  }
+
+  @ApiBearerAuth()
   @Put('reports/:id/resolve')
   @Permissions(PERMISSIONS.OPS_MODERATION_REPORT_RESOLVE)
   @ApiOperation({ summary: 'Resolve a report (Admin only)' })
   @ApiResponse({ status: 200, type: ReportResponseDto })
   async resolveReport(
     @CurrentUser() admin: AuthUser,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: ResolveReportDto,
+    @Req() request: { id?: string },
   ): Promise<ReportResponseDto> {
-    return this.adminService.resolveReport(admin.id, id, dto);
+    return this.adminService.resolveReport(admin.id, id, dto, request.id);
   }
 }

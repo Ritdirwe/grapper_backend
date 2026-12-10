@@ -5,7 +5,10 @@ import {
   IsNumber,
   IsOptional,
   IsInt,
+  IsString,
   Min,
+  MinLength,
+  MaxLength,
   Max,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
@@ -93,6 +96,18 @@ export class UpdateAdminPenaltySettingsDto {
   @IsEnum(ProviderRejectionPenaltyMode)
   @IsOptional()
   providerRejectionPenaltyMode?: ProviderRejectionPenaltyMode;
+
+  @ApiProperty({ example: 1, description: 'Current settings version; stale saves conflict with 409' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+
+  @ApiProperty({ example: 'Align correction penalties with current policy', minLength: 3, maxLength: 1000 })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(1000)
+  reason: string;
 }
 
 export class AdminPenaltySettingsResponseDto {
@@ -134,6 +149,15 @@ export class AdminPenaltySettingsResponseDto {
 
   @ApiProperty({ enum: ProviderRejectionPenaltyMode })
   providerRejectionPenaltyMode: ProviderRejectionPenaltyMode;
+
+  @ApiProperty()
+  version: number;
+
+  @ApiProperty({ required: false })
+  updatedBy?: string;
+
+  @ApiProperty({ required: false })
+  updateReason?: string;
 
   @ApiProperty()
   createdAt: Date;

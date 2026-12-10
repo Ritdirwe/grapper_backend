@@ -9,3 +9,10 @@ export enum LikeType {
   LOVE = 'love',
   CELEBRATE = 'celebrate',
 }
+
+/** Moderation axis, independent of PostVisibility. */
+export enum ContentModerationStatus {
+  VISIBLE = 'visible',
+  HIDDEN = 'hidden',
+  REMOVED = 'removed',
+}

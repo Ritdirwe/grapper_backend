@@ -29,8 +29,17 @@ export class ReportingController {
   async getAuditLogs(
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('actorId') actorId?: string,
+    @Query('action') action?: string,
+    @Query('targetType') targetType?: string,
+    @Query('targetId') targetId?: string,
+    @Query('requestId') requestId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    return this.reportingService.getAuditLogs(page, limit);
+    return this.reportingService.getAuditLogs(page, limit, {
+      actorId, action, targetType, targetId, requestId, from, to,
+    });
   }
 
   @Get('analytics/user-growth')

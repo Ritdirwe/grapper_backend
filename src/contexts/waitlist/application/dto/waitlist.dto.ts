@@ -11,6 +11,7 @@ import {
   Min,
 } from 'class-validator';
 import { Gender } from '@contexts/identity/user-management/domain/value-objects/user-enums.vo';
+import { CertificationDto, PortfolioItemDto } from '@contexts/identity/user-management/application/dto/provider-profile.dto';
 
 export enum WaitlistRole {
   USER = 'user',
@@ -111,10 +112,10 @@ export class WaitlistRegisterDto {
   @IsOptional()
   skills?: string[];
 
-  @ApiProperty({ required: false, type: [Object] })
+  @ApiProperty({ required: false, type: [CertificationDto] })
   @IsArray()
   @IsOptional()
-  certifications?: Array<Record<string, any>>;
+  certifications?: CertificationDto[];
 
   @ApiProperty({ required: false })
   @IsNumber()
@@ -122,10 +123,10 @@ export class WaitlistRegisterDto {
   @IsOptional()
   yearsOfExperience?: number;
 
-  @ApiProperty({ required: false, type: [Object] })
+  @ApiProperty({ required: false, type: [PortfolioItemDto] })
   @IsArray()
   @IsOptional()
-  portfolio?: Array<Record<string, any>>;
+  portfolio?: PortfolioItemDto[];
 
   @ApiProperty({ required: false })
   @IsNumber()
@@ -144,7 +145,7 @@ export class WaitlistRegisterDto {
   @IsOptional()
   responseTimeHours?: number;
 
-  @ApiProperty({ required: false, type: Object })
+  @ApiProperty({ required: false, example: { Monday: { start: '09:00', end: '17:00' } } })
   @IsObject()
   @IsOptional()
   availabilityHours?: Record<string, Record<string, string>>;

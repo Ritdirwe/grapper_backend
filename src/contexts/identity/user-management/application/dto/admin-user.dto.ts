@@ -3,29 +3,64 @@ import {
   IsOptional,
   IsString,
   IsInt,
+  IsUUID,
+  Max,
+  MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { UserRole, UserStatus } from '../../../domain/value-objects/user-role.vo';
 import { VerificationStatus } from '../../domain/value-objects/user-enums.vo';
 
+/**
+ * Generic core-account edit. Role and status are deliberately NOT accepted
+ * here: they have dedicated audited transitions (status) or protected
+ * role-assignment flows, so a generic save can never grant privileges.
+ */
 export class AdminUpdateUserDto {
-  @ApiProperty({ enum: UserRole, required: false })
-  @IsEnum(UserRole)
-  @IsOptional()
-  role?: UserRole;
-
-  @ApiProperty({ enum: UserStatus, required: false })
-  @IsEnum(UserStatus)
-  @IsOptional()
-  status?: UserStatus;
-
   @ApiProperty({ required: false, example: "+2348012345678" })
   @IsOptional()
   @IsString()
   phoneNumber?: string;
 }
 
+/** Dedicated audited status transition (suspend/ban/activate). */
+export class AdminUserStatusTransitionDto {
+  @ApiProperty({ description: 'Status the caller observed; the transition conflicts if it no longer matches' })
+  @IsEnum(UserStatus)
+  expectedStatus: UserStatus;
+
+  @ApiProperty({ example: 'Repeated fraudulent listings' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason: string;
+}
+
+/** Dedicated audited strike transition with a mandatory reason. */
+export class AdminUserStrikeTransitionDto {
+  @ApiProperty({ example: 'Prohibited content after warning' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason: string;
+}
+
+/** Manual profile verification decision. A reason is required to reject. */
+export class AdminUserVerificationTransitionDto {
+  @ApiProperty({ required: false, example: 'Document image is unreadable' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
+/**
+ * Generic profile edit. Privileged profile fields (verificationStatus,
+ * strikeCount, isFeatured) are deliberately NOT accepted here; each has a
+ * dedicated audited transition with its own permission.
+ */
 export class AdminUpdateProfileDto {
   @ApiProperty({ required: false })
   @IsOptional()
@@ -72,21 +107,6 @@ export class AdminUpdateProfileDto {
   @IsString()
   website?: string;
 
-  @ApiProperty({ enum: VerificationStatus, required: false })
-  @IsEnum(VerificationStatus)
-  @IsOptional()
-  verificationStatus?: VerificationStatus;
-
-  @ApiProperty({ example: 0, required: false })
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  strikeCount?: number;
-
-  @ApiProperty({ example: false, required: false })
-  @IsOptional()
-  isFeatured?: boolean;
-
   @ApiProperty({ example: 'University of Lagos', required: false })
   @IsOptional()
   @IsString()
@@ -124,6 +144,7 @@ export class AdminUserListQueryDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 20;
 }
 
@@ -206,6 +227,22 @@ export class AdminReviewVerificationDto {
   @IsOptional()
   @IsString()
   reviewNote?: string;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by the reviewer' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
+}
+
+export class AdminAssignReviewerDto {
+  @ApiProperty()
+  @IsUUID()
+  reviewerUserId: string;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version observed by the assigner' })
+  @IsInt()
+  @Min(1)
+  expectedVersion: number;
 }
 
 export class AdminVerificationResponseDto {
@@ -224,11 +261,17 @@ export class AdminVerificationResponseDto {
   @ApiProperty()
   credentialType: string;
 
-  @ApiProperty({ required: false, type: Object })
+  @ApiProperty({ required: false, description: 'Flexible credential payload attached to the verification request' })
   credentialData?: Record<string, any>;
 
-  @ApiProperty({ required: false, type: [String] })
-  documentUrls?: string[];
+  @ApiProperty({ required: false, description: 'Number of stored documents; raw URLs are never serialized to staff lists' })
+  documentCount?: number;
+
+  @ApiProperty({ description: 'Optimistic-concurrency version for review decisions' })
+  version: number;
+
+  @ApiProperty({ required: false, description: 'Staff user assigned as reviewer, if any' })
+  assignedReviewerId?: string;
 
   @ApiProperty()
   submittedAt: Date;

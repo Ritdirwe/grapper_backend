@@ -1,13 +1,13 @@
-import { IsObject, IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingPaymentMetaDto } from './booking.dto';
 
 export class CreateCheckoutDto {
-  @ApiProperty({ type: BookingPaymentMetaDto })
-  @IsObject()
-  paymentMeta: BookingPaymentMetaDto;
+  @ApiProperty({ example: 'card', required: false })
+  @IsString()
+  @IsOptional()
+  channel?: string;
 
-  @ApiProperty({ example: 'https://grapper.com/bookings' })
+  @ApiProperty({ example: 'https://grapper.com/bookings', required: false })
   @IsString()
   @IsOptional()
   callbackUrl?: string;

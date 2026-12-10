@@ -62,13 +62,15 @@ export class S3StorageProvider implements StorageProvider {
     await this.s3Client.send(command);
   }
 
-  async getSignedUrl(path: string): Promise<string> {
+  async getSignedUrl(path: string, expiresInSeconds?: number): Promise<string> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: path,
     });
 
-    return getSignedUrl(this.s3Client, command, { expiresIn: this.signedUrlExpiresIn });
+    return getSignedUrl(this.s3Client, command, {
+      expiresIn: expiresInSeconds ?? this.signedUrlExpiresIn,
+    });
   }
 
   private buildObjectUrl(objectPath: string): string {

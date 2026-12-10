@@ -19,6 +19,7 @@ import storageConfig from './config/storage.config';
 import waitlistDatabaseConfig from './config/waitlist-database.config';
 import { AuthorizationModule } from '@common/authz/authorization.module';
 import { WaitlistModule } from './contexts/waitlist/waitlist.module';
+import { AuditModule } from './infrastructure/audit/audit.module';
 
 function validateEnvironment(config: Record<string, any>) {
   if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_CONFIG_VALIDATION !== 'true') {
@@ -85,6 +86,7 @@ function validateEnvironment(config: Record<string, any>) {
 
     // Infrastructure
     AuthorizationModule,
+    AuditModule,
     EmailModule,
 
     // Domain Modules

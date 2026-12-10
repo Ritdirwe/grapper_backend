@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { assertMarketplaceCommunication } from '@common/utils/marketplace-communication';
 import { Message } from '../../domain/entities/message.entity';
 import { Conversation } from '../../domain/entities/conversation.entity';
 import { ConversationParticipant } from '../../domain/entities/conversation-participant.entity';
@@ -37,6 +38,8 @@ export class MessageService {
     if (!participant) {
       throw new ForbiddenException('You are not a participant in this conversation');
     }
+
+    assertMarketplaceCommunication(dto.content, ...(dto.mediaUrls ?? []));
 
     const message = this.messageRepository.create({
       conversationId,
@@ -126,6 +129,7 @@ export class MessageService {
       throw new ForbiddenException('Cannot edit messages older than 15 minutes');
     }
 
+    assertMarketplaceCommunication(dto.content);
     message.content = dto.content;
     await this.messageRepository.save(message);
 

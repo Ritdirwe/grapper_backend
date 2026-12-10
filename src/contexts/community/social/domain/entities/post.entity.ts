@@ -8,7 +8,7 @@ import {
 } from 'typeorm';
 import { BaseEntity } from '@common/domain/base-entity';
 import { User } from '@contexts/identity/domain/entities/user.entity';
-import { PostVisibility } from '../value-objects/social-enums.vo';
+import { PostVisibility, ContentModerationStatus } from '../value-objects/social-enums.vo';
 import { Comment } from './comment.entity';
 import { Like } from './like.entity';
 import { Share } from './share.entity';
@@ -60,6 +60,22 @@ export class Post extends BaseEntity {
 
   @Column({ name: 'last_engaged_at', nullable: true })
   lastEngagedAt?: Date;
+
+  // Moderation axis (Task 14): separate from lifecycle/visibility state.
+  @Column({ name: 'moderation_status', type: 'varchar', length: 20, default: ContentModerationStatus.VISIBLE })
+  moderationStatus: ContentModerationStatus;
+
+  @Column({ name: 'moderated_at', type: 'timestamp', nullable: true })
+  moderatedAt?: Date;
+
+  @Column({ name: 'moderated_by', type: 'uuid', nullable: true })
+  moderatedBy?: string;
+
+  @Column({ name: 'moderation_reason', type: 'text', nullable: true })
+  moderationReason?: string;
+
+  @Column({ type: 'int', default: 1 })
+  version: number;
 
   // Relations
   @OneToMany(() => Comment, (comment) => comment.post)

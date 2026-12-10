@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { assertMarketplaceCommunication } from '@common/utils/marketplace-communication';
 import { Booking } from '../../domain/entities/booking.entity';
 import { BookingMessage } from '../../domain/entities/booking-message.entity';
 import {
@@ -27,6 +28,7 @@ export class BookingChatService {
     dto: SendBookingMessageDto,
   ): Promise<BookingMessageResponseDto> {
     await this.getAuthorizedBooking(bookingId, userId);
+    assertMarketplaceCommunication(dto.content, ...(dto.attachments ?? []));
 
     const message = this.bookingMessageRepository.create({
       bookingId,

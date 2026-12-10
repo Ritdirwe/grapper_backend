@@ -94,6 +94,9 @@ export class ProviderBalanceDto {
 
   @ApiProperty()
   currency: string;
+
+  @ApiProperty({ required: false, description: 'Per-currency balances; currencies are never summed together' })
+  balancesByCurrency?: Record<string, { availableBalance: number; pendingPayouts: number; completedPayouts: number; releasedAmount: number }>;
 }
 
 export class VerifyPayoutAccountDto {

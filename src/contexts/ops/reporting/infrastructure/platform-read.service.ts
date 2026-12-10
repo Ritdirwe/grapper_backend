@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { NotificationOrchestratorService } from '@contexts/community/notification/application/services/notification-orchestrator.service';
+import { NotificationCategory } from '@contexts/community/notification/application/dto/notification-event.dto';
 import { DataSource } from 'typeorm';
 import {
   AdminBookingListResult,
@@ -18,7 +20,10 @@ import {
 
 @Injectable()
 export class PlatformReadService implements PlatformReadContract {
-  constructor(private dataSource: DataSource) {}
+  constructor(
+    private dataSource: DataSource,
+    @Optional() private readonly notifier?: NotificationOrchestratorService,
+  ) {}
 
   async getDashboardSnapshot(
     todayStart: Date,
@@ -635,6 +640,7 @@ export class PlatformReadService implements PlatformReadContract {
           b.id,
           b.reference_code,
           b.status,
+          b.version,
           b.amount,
           b.currency,
           b.customer_id,
@@ -723,37 +729,6 @@ export class PlatformReadService implements PlatformReadContract {
     };
   }
 
-  async updateAdminBookingStatus(
-    bookingId: string,
-    status: string,
-    actorId: string,
-    reason?: string,
-  ): Promise<boolean> {
-    if (status === 'cancelled') {
-      const result = await this.dataSource.query(
-        `UPDATE bookings
-         SET status = $2,
-             cancelled_at = NOW(),
-             cancelled_by = $3,
-             cancellation_reason = COALESCE($4, cancellation_reason),
-             updated_at = NOW()
-         WHERE id = $1
-         RETURNING id`,
-        [bookingId, status, actorId, reason || null],
-      );
-      return result.length > 0;
-    }
-
-    const result = await this.dataSource.query(
-      `UPDATE bookings
-       SET status = $2,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING id`,
-      [bookingId, status],
-    );
-    return result.length > 0;
-  }
 
   async getAdminPayments(page: number, limit: number): Promise<AdminPaymentListResult> {
     const offset = (page - 1) * limit;
@@ -875,6 +850,10 @@ export class PlatformReadService implements PlatformReadContract {
     adminNotes?: string,
     refundAmount?: number,
   ): Promise<boolean> {
+    const disputeRows = await this.dataSource.query(
+      'SELECT raised_by, order_id FROM disputes WHERE id = $1 LIMIT 1',
+      [disputeId],
+    ).catch(() => [] as any[]);
     const updateResult = await this.dataSource.query(
       `UPDATE disputes
        SET status = 'resolved',
@@ -889,34 +868,24 @@ export class PlatformReadService implements PlatformReadContract {
       [disputeId, resolution, resolvedBy, adminNotes || null, refundAmount ?? null],
     );
 
-    return updateResult.length > 0;
-  }
-
-  async forceRefundBooking(bookingId: string): Promise<boolean> {
-    const [booking] = await this.dataSource.query('SELECT * FROM bookings WHERE id = $1 LIMIT 1', [bookingId]);
-    if (!booking) {
-      return false;
+    // TypeORM's PG runner returns [rows, rowCount] for UPDATE; normalize.
+    const updatedRows = Array.isArray(updateResult?.[0]) ? updateResult[0] : updateResult;
+    const updated = updatedRows.length > 0;
+    if (updated && this.notifier && disputeRows[0]?.raised_by) {
+      try {
+        await this.notifier.notifyUser(String(disputeRows[0].raised_by), {
+          category: NotificationCategory.SYSTEM,
+          title: 'Dispute resolved',
+          body: `Your dispute was resolved.${resolution ? ` Outcome: ${resolution}.` : ''} Refund decisions, where applicable, are confirmed separately after gateway verification.`,
+          data: { entityType: 'dispute', entityId: disputeId },
+        } as any);
+      } catch {
+        // Notification failures never break dispute resolution.
+      }
     }
-
-    await this.dataSource.query(
-      `UPDATE transactions
-       SET status = 'refunded',
-           updated_at = NOW()
-       WHERE booking_id = $1
-         AND status = 'completed'`,
-      [bookingId],
-    );
-
-    await this.dataSource.query(
-      `UPDATE bookings
-       SET status = 'cancelled',
-           updated_at = NOW()
-       WHERE id = $1`,
-      [bookingId],
-    );
-
-    return true;
+    return updated;
   }
+
 
   async getAdminOverview(): Promise<AdminOverviewResult> {
     const daysBack = 13;
@@ -1075,8 +1044,10 @@ export class PlatformReadService implements PlatformReadContract {
        RETURNING p.id`,
     );
 
+    // TypeORM's PG runner returns [rows, rowCount] for UPDATE; normalize.
+    const rowsOf = (result: any) => (Array.isArray(result?.[0]) ? result[0] : result)?.length || 0;
     return {
-      updatedPosts: (updatedWithComments?.length || 0) + (updatedToZero?.length || 0),
+      updatedPosts: rowsOf(updatedWithComments) + rowsOf(updatedToZero),
     };
   }
 }

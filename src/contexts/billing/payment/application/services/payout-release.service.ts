@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { NotificationOrchestratorService } from '@contexts/community/notification/application/services/notification-orchestrator.service';
 import { NotificationCategory } from '@contexts/community/notification/application/dto/notification-event.dto';
 import { NotificationType } from '@contexts/community/notification/domain/value-objects/notification-type.vo';
@@ -17,6 +17,8 @@ import {
   CreatePayoutReleaseDto,
   PayoutReleaseResponseDto,
 } from '../dto/payout.dto';
+import { PayoutEligibilityService } from './payout-eligibility.service';
+import { fromMinorUnits, toMinorUnits } from '../../domain/services/money.service';
 
 @Injectable()
 export class PayoutReleaseService {
@@ -25,36 +27,66 @@ export class PayoutReleaseService {
     private readonly payoutReleaseRepository: Repository<PayoutRelease>,
     private readonly dataSource: DataSource,
     private readonly notificationOrchestratorService: NotificationOrchestratorService,
+    private readonly eligibility: PayoutEligibilityService,
   ) {}
 
+  /**
+   * Legacy direct creation (milestone auto-release and gated admin route).
+   * Creation is transactional with the source row locked; notification is
+   * best-effort AFTER commit so a notification failure can never trick a
+   * caller into retrying and double-releasing.
+   */
   async createRelease(
     dto: CreatePayoutReleaseDto,
     releasedBy: string,
   ): Promise<PayoutReleaseResponseDto> {
-    const sourceContext = await this.getSourceContext(dto.sourceType, dto.sourceId);
+    const release = await this.dataSource.transaction(async (manager) =>
+      this.createReleaseInTransaction(dto, releasedBy, manager),
+    );
+    await this.notifyRelease(release).catch(() => undefined);
+    return this.mapToResponse(release);
+  }
 
+  /**
+   * Transactional creation used by the operation executor. The caller must
+   * already hold the source lock ordering (source row locked in this tx);
+   * the source is (re)locked here FOR UPDATE regardless.
+   */
+  async createReleaseInTransaction(
+    dto: CreatePayoutReleaseDto,
+    releasedBy: string,
+    manager: EntityManager,
+  ): Promise<PayoutRelease> {
+    const sourceContext = await this.eligibility.getSourceContext(
+      dto.sourceType, dto.sourceId, manager, true,
+    );
     if (!sourceContext) {
       throw new NotFoundException('Release source not found');
     }
-
     if (sourceContext.providerId !== dto.providerId) {
       throw new BadRequestException('Provider does not match source owner');
     }
 
-    const alreadyReleased = await this.getAlreadyReleasedAmount(dto.sourceType, dto.sourceId);
-    const remainingReleasable = sourceContext.maxReleasable - alreadyReleased;
+    const currency = sourceContext.currency;
+    const grossMinor = BigInt(toMinorUnits(
+      String(dto.grossAmount != null ? dto.grossAmount : dto.amount), currency,
+    ));
+    const penaltyMinor = BigInt(toMinorUnits(String(Math.max(Number(dto.penaltyAmount || 0), 0)), currency));
+    if (penaltyMinor > grossMinor) {
+      throw new BadRequestException('Penalty amount exceeds gross release amount');
+    }
+    const netMinor = grossMinor - penaltyMinor;
 
-    const grossAmount = this.roundMoney(dto.grossAmount != null ? Number(dto.grossAmount) : Number(dto.amount));
-    const penaltyAmount = this.roundMoney(Math.max(Number(dto.penaltyAmount || 0), 0));
-    const netAmount = this.roundMoney(Math.max(grossAmount - penaltyAmount, 0));
-
-    if (grossAmount > remainingReleasable) {
+    const alreadyReleasedGross = await this.eligibility.getReleasedGrossMinor(
+      dto.sourceType, dto.sourceId, currency, manager,
+    );
+    const remainingMinor = sourceContext.maxReleasableMinor - alreadyReleasedGross;
+    if (grossMinor > remainingMinor) {
       throw new BadRequestException(
-        `Release amount exceeds remaining releasable amount (${remainingReleasable.toFixed(2)})`,
+        `Release amount exceeds remaining releasable amount (${fromMinorUnits(remainingMinor > 0n ? remainingMinor : 0n, currency)})`,
       );
     }
-
-    if (netAmount <= 0) {
+    if (netMinor <= 0n) {
       throw new BadRequestException('Release amount must be greater than zero');
     }
 
@@ -62,73 +94,67 @@ export class PayoutReleaseService {
       if (dto.releaseMode !== PayoutReleaseMode.MILESTONE) {
         throw new BadRequestException('Sources with milestones only allow milestone-based release');
       }
-
       if (!dto.milestoneId) {
         throw new BadRequestException('milestoneId is required for milestone releases');
       }
-
       const milestone = sourceContext.milestones.find((m) => m.id === dto.milestoneId);
       if (!milestone) {
         throw new BadRequestException('Milestone does not belong to source');
       }
-
       if (milestone.status !== 'approved') {
         throw new BadRequestException('Only approved milestones can be released');
       }
-
-      const expectedAmount = this.roundMoney(
-        milestone.percent != null
-          ? sourceContext.maxReleasable * (Number(milestone.percent) / 100)
-          : Number(milestone.amount || 0),
-      );
-
-      if (grossAmount !== expectedAmount) {
+      const expectedMinor = milestone.percent != null
+        ? (sourceContext.maxReleasableMinor * BigInt(Math.round(milestone.percent * 10000))) / 1000000n
+        : (milestone.amountMinor ?? 0n);
+      if (grossMinor !== expectedMinor) {
         throw new BadRequestException('Milestone release amount must match milestone allocation');
       }
-
-      const existingMilestoneRelease = await this.payoutReleaseRepository.findOne({
-        where: {
-          sourceType: dto.sourceType,
-          sourceId: dto.sourceId,
-          milestoneId: dto.milestoneId,
-        },
+      const existing = await manager.getRepository(PayoutRelease).findOne({
+        where: { sourceType: dto.sourceType, sourceId: dto.sourceId, milestoneId: dto.milestoneId },
       });
-
-      if (existingMilestoneRelease) {
+      if (existing) {
         throw new BadRequestException('This milestone has already been released');
       }
     } else {
       if (dto.releaseMode !== PayoutReleaseMode.MANUAL) {
         throw new BadRequestException('Sources without milestones only allow manual release');
       }
-
       if (!dto.reason || dto.reason.trim().length === 0) {
         throw new BadRequestException('Manual release requires a reason');
       }
     }
 
-    const release = this.payoutReleaseRepository.create({
+    const release = manager.getRepository(PayoutRelease).create({
       providerId: dto.providerId,
       sourceType: dto.sourceType,
       sourceId: dto.sourceId,
       releaseMode: dto.releaseMode,
       milestoneId: dto.milestoneId,
-      amount: netAmount,
-      grossAmount,
-      penaltyAmount,
+      amount: Number(fromMinorUnits(netMinor, currency)),
+      grossAmount: Number(fromMinorUnits(grossMinor, currency)),
+      penaltyAmount: Number(fromMinorUnits(penaltyMinor, currency)),
       penaltyReason: dto.penaltyReason,
-      currency: sourceContext.currency,
+      currency,
       progressPercent: dto.progressPercent,
       reason: dto.reason,
       releasedBy,
-      metadata: {
-        sourceStatus: sourceContext.status,
-      },
+      metadata: { sourceStatus: sourceContext.status },
     });
 
-    await this.payoutReleaseRepository.save(release);
+    try {
+      return await manager.getRepository(PayoutRelease).save(release);
+    } catch (error: any) {
+      // DB partial-unique index backstop for milestone double-release races.
+      if (error?.code === '23505' && dto.milestoneId) {
+        throw new BadRequestException('This milestone has already been released');
+      }
+      throw error;
+    }
+  }
 
-    await this.notificationOrchestratorService.notifyUser(dto.providerId, {
+  async notifyRelease(release: PayoutRelease): Promise<void> {
+    await this.notificationOrchestratorService.notifyUser(release.providerId, {
       category: NotificationCategory.PAYMENT,
       type: NotificationType.PAYOUT_RELEASE_CREATED,
       title: 'Payout release created',
@@ -140,8 +166,6 @@ export class PayoutReleaseService {
       },
       deepLink: `/payouts/releases/${release.id}`,
     });
-
-    return this.mapToResponse(release);
   }
 
   async listReleasesForProvider(providerId: string): Promise<PayoutReleaseResponseDto[]> {
@@ -181,6 +205,7 @@ export class PayoutReleaseService {
     return releases.map((release) => this.mapToResponse(release));
   }
 
+  /** Legacy mixed-currency total kept for existing consumers; prefer currency-scoped eligibility reads. */
   async getReleasedTotalForProvider(providerId: string): Promise<number> {
     const result = await this.payoutReleaseRepository
       .createQueryBuilder('release')
@@ -189,112 +214,6 @@ export class PayoutReleaseService {
       .getRawOne<{ total: string }>();
 
     return Number(result?.total || 0);
-  }
-
-  private async getAlreadyReleasedAmount(
-    sourceType: PayoutReleaseSourceType,
-    sourceId: string,
-  ): Promise<number> {
-    const result = await this.payoutReleaseRepository
-      .createQueryBuilder('release')
-      .where('release.source_type = :sourceType', { sourceType })
-      .andWhere('release.source_id = :sourceId', { sourceId })
-      .select('COALESCE(SUM(release.amount), 0)', 'total')
-      .getRawOne<{ total: string }>();
-
-    return Number(result?.total || 0);
-  }
-
-  private async getSourceContext(sourceType: PayoutReleaseSourceType, sourceId: string) {
-    if (sourceType === PayoutReleaseSourceType.ORDER) {
-      const rows = await this.dataSource.query(
-        `SELECT id, provider_id, currency, provider_earnings, status, payment_status
-         FROM orders
-         WHERE id = $1
-         LIMIT 1`,
-        [sourceId],
-      );
-
-      const order = rows[0];
-      if (!order) {
-        return null;
-      }
-
-      if (['cancelled', 'refunded', 'disputed'].includes(order.status)) {
-        throw new BadRequestException('Order is not eligible for payout release');
-      }
-
-      if (String(order.payment_status || '').toLowerCase() !== 'completed') {
-        throw new BadRequestException('Order payment must be completed before release');
-      }
-
-      const milestones = await this.dataSource.query(
-        `SELECT id, amount, status
-         FROM milestones
-         WHERE order_id = $1`,
-        [sourceId],
-      );
-
-      return {
-        providerId: order.provider_id as string,
-        currency: (order.currency as string) || 'NGN',
-        maxReleasable: Number(order.provider_earnings || 0),
-        status: order.status as string,
-        milestones: milestones.map((m: any) => ({
-          id: m.id as string,
-          amount: Number(m.amount || 0),
-          status: String(m.status || '').toLowerCase(),
-        })),
-      };
-    }
-
-    if (sourceType === PayoutReleaseSourceType.BOOKING) {
-      const rows = await this.dataSource.query(
-        `SELECT id, provider_id, currency, amount, platform_fee, status, deposit_paid
-         FROM bookings
-         WHERE id = $1
-         LIMIT 1`,
-        [sourceId],
-      );
-
-      const booking = rows[0];
-      if (!booking) {
-        return null;
-      }
-
-      if (['cancelled', 'disputed'].includes(booking.status)) {
-        throw new BadRequestException('Booking is not eligible for payout release');
-      }
-
-      if (!Boolean(booking.deposit_paid)) {
-        throw new BadRequestException('Booking payment must be completed before release');
-      }
-
-      const grossAmount = Number(booking.amount || 0);
-      const platformFee = Number(booking.platform_fee || 0);
-      const maxReleasable = Math.max(grossAmount - platformFee, 0);
-
-      const milestones = await this.dataSource.query(
-        `SELECT id, percent, status
-         FROM booking_milestones
-         WHERE booking_id = $1`,
-        [sourceId],
-      );
-
-      return {
-        providerId: booking.provider_id as string,
-        currency: (booking.currency as string) || 'NGN',
-        maxReleasable,
-        status: booking.status as string,
-        milestones: milestones.map((m: any) => ({
-          id: m.id as string,
-          percent: m.percent != null ? Number(m.percent) : undefined,
-          status: String(m.status || '').toLowerCase(),
-        })),
-      };
-    }
-
-    throw new BadRequestException('Unsupported source type for release');
   }
 
   private mapToResponse(release: PayoutRelease): PayoutReleaseResponseDto {
@@ -315,9 +234,5 @@ export class PayoutReleaseService {
       releasedBy: release.releasedBy,
       createdAt: release.createdAt,
     };
-  }
-
-  private roundMoney(value: number): number {
-    return Math.round((value + Number.EPSILON) * 100) / 100;
   }
 }

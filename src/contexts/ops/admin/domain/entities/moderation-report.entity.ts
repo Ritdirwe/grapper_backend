@@ -56,4 +56,8 @@ export class ModerationReport extends BaseEntity {
 
   @Column({ name: 'resolved_at', type: 'timestamp', nullable: true })
   resolvedAt?: Date;
+
+  /** Optimistic-concurrency version for compare-and-set resolution. */
+  @Column({ type: 'int', default: 1 })
+  version: number;
 }

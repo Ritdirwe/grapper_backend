@@ -14,12 +14,20 @@ import { AuditAction } from '../value-objects/reporting-enums.vo';
 @Index(['action'])
 @Index(['createdAt'])
 export class AuditLog extends BaseEntity {
-  @ManyToOne(() => User)
+  @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: 'actor_id' })
-  actor: User;
+  actor: User | null;
 
-  @Column({ name: 'actor_id' })
-  actorId: string;
+  @Column({ name: 'actor_id', type: 'uuid', nullable: true })
+  actorId: string | null;
+
+  @Index('UQ_audit_logs_event_key', { unique: true })
+  @Column({ name: 'event_key', type: 'varchar', length: 200, nullable: true })
+  eventKey?: string;
+
+  @Index('IDX_audit_logs_request_id')
+  @Column({ name: 'request_id', type: 'uuid', nullable: true })
+  requestId?: string;
 
   @Column({
     type: 'enum',

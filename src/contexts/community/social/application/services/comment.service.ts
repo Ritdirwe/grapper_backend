@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { Comment } from '../../domain/entities/comment.entity';
 import { Post } from '../../domain/entities/post.entity';
 import { Like } from '../../domain/entities/like.entity';
+import { ContentModerationStatus } from '../../domain/value-objects/social-enums.vo';
 import {
   CreateCommentDto,
   ReplyCommentDto,
@@ -29,7 +30,7 @@ export class CommentService {
   async create(postId: string, userId: string, dto: CreateCommentDto): Promise<CommentResponseDto> {
     const post = await this.postRepository.findOne({ where: { id: postId } });
 
-    if (!post) {
+    if (!post || post.moderationStatus !== ContentModerationStatus.VISIBLE) {
       throw new NotFoundException('Post not found');
     }
 
@@ -54,8 +55,12 @@ export class CommentService {
       relations: ['post'],
     });
 
-    if (!parentComment) {
+    if (!parentComment || parentComment.moderationStatus !== ContentModerationStatus.VISIBLE) {
       throw new NotFoundException('Comment not found');
+    }
+    const parentPost = await this.postRepository.findOne({ where: { id: parentComment.postId } });
+    if (!parentPost || parentPost.moderationStatus !== ContentModerationStatus.VISIBLE) {
+      throw new NotFoundException('Post not found');
     }
 
     const reply = this.commentRepository.create({
@@ -121,6 +126,7 @@ export class CommentService {
       .leftJoinAndSelect('comment.user', 'user')
       .leftJoinAndSelect('user.profile', 'profile')
       .where('comment.post_id = :postId', { postId })
+      .andWhere('comment.moderation_status = :modStatus', { modStatus: ContentModerationStatus.VISIBLE })
       .andWhere('comment.parent_comment_id IS NULL')
       .orderBy('comment.createdAt', 'DESC')
       .skip((page - 1) * limit)
@@ -136,6 +142,7 @@ export class CommentService {
       .leftJoinAndSelect('comment.user', 'user')
       .leftJoinAndSelect('user.profile', 'profile')
       .where('comment.parent_comment_id = :commentId', { commentId })
+      .andWhere('comment.moderation_status = :modStatus', { modStatus: ContentModerationStatus.VISIBLE })
       .orderBy('comment.createdAt', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)

@@ -51,9 +51,15 @@ export class CheckoutController {
   }
 
   @Post('verify-paystack')
-  @ApiOperation({ summary: 'Legacy alias: verify a payment reference (active gateway)' })
+  @ApiOperation({
+    summary: 'Legacy alias: verify a payment reference (active gateway)',
+    deprecated: true,
+  })
   @Permissions(PERMISSIONS.MARKETPLACE_BOOKING_PARTICIPANT_VERIFY_PAYMENT)
-  async verifyPaystack(@Body() dto: VerifyPaystackDto) {
-    return this.bookingService.verifyPaystackPayment(dto.reference);
+  async verifyPaystack(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: VerifyPaystackDto,
+  ) {
+    return this.bookingService.verifyPaystackPayment(user.id, dto.reference);
   }
 }

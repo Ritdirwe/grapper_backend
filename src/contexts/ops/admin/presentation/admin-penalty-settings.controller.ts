@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Put, UseGuards, Body } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Put, Req, SetMetadata, UseGuards, Body } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '@common/guards/permissions.guard';
@@ -24,12 +24,17 @@ export class AdminPenaltySettingsController {
 
   @Put()
   @Permissions(PERMISSIONS.OPS_ADMIN_PENALTY_SETTINGS_UPDATE)
+  @SetMetadata('staff-step-up', true)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Update admin penalty settings' })
+  @ApiOperation({ summary: 'Update admin penalty settings (version-checked, reasoned, audited, step-up)' })
   @ApiResponse({ status: 200, type: AdminPenaltySettingsResponseDto })
   async updateSettings(
     @Body() dto: UpdateAdminPenaltySettingsDto,
+    @Req() request: { staff?: { userId: string }; user?: { id: string }; id?: string },
   ): Promise<AdminPenaltySettingsResponseDto> {
-    return this.adminPenaltySettingsService.updateSettings(dto);
+    return this.adminPenaltySettingsService.updateSettings(dto, {
+      userId: request.staff?.userId ?? request.user?.id ?? '',
+      requestId: request.id,
+    });
   }
 }

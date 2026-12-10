@@ -1,5 +1,7 @@
 export enum AdStatus {
   DRAFT = 'draft',
+  /** Submitted by the advertiser, awaiting staff review. Cannot deliver. */
+  PENDING_REVIEW = 'pending_review',
   ACTIVE = 'active',
   PAUSED = 'paused',
   COMPLETED = 'completed',

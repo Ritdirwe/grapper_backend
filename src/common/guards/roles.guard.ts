@@ -2,6 +2,7 @@ import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthUser } from '@shared/types/auth-user.type';
 import { PermissionsService } from '@common/authz/application/services/permissions.service';
+import { VERIFIED_STAFF_SESSION } from '@shared/contracts/staff-session.contract';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -21,6 +22,9 @@ export class RolesGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest();
+    if (request[VERIFIED_STAFF_SESSION] === true && requiredRoles.includes('admin')) {
+      return true;
+    }
     const user: AuthUser | undefined = request.user;
     if (!user?.id) {
       return false;

@@ -34,7 +34,7 @@ export class SupportTicketsController {
 
   @Post()
   @ApiOperation({ summary: 'Create a support ticket for payment, order, or service complaints' })
-  @ApiResponse({ status: 201, type: Object })
+  @ApiResponse({ status: 201, type: SupportTicketDetailResponseDto })
   async createTicket(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateSupportTicketDto,
@@ -44,7 +44,7 @@ export class SupportTicketsController {
 
   @Get('me')
   @ApiOperation({ summary: 'Get current user support tickets' })
-  @ApiResponse({ status: 200, type: Object })
+  @ApiResponse({ status: 200, type: SupportTicketListResponseDto })
   async listMyTickets(
     @CurrentUser() user: AuthUser,
     @Query() query: SupportTicketQueryDto,
@@ -54,7 +54,7 @@ export class SupportTicketsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get support ticket details for current user' })
-  @ApiResponse({ status: 200, type: Object })
+  @ApiResponse({ status: 200, type: SupportTicketDetailResponseDto })
   async getMyTicket(
     @CurrentUser() user: AuthUser,
     @Param('id') ticketId: string,
@@ -64,7 +64,7 @@ export class SupportTicketsController {
 
   @Post(':id/messages')
   @ApiOperation({ summary: 'Reply to a support ticket as current user' })
-  @ApiResponse({ status: 200, type: Object })
+  @ApiResponse({ status: 200, type: SupportTicketDetailResponseDto })
   async addMessage(
     @CurrentUser() user: AuthUser,
     @Param('id') ticketId: string,

@@ -69,6 +69,13 @@ export class Payout extends BaseEntity {
   @Column({ name: 'failure_reason', type: 'text', nullable: true })
   failureReason?: string;
 
+  @Column({ name: 'operation_id', type: 'uuid', nullable: true })
+  operationId?: string;
+
+  /** Optimistic CAS version for transfer claiming (Task 22). */
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
   markAsProcessing(): void {
     this.status = PayoutStatus.PROCESSING;
   }

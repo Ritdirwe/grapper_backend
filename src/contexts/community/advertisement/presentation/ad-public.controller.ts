@@ -35,10 +35,12 @@ export class AdPublicController {
     @Ip() ip: string,
     @Req() req: any,
     @CurrentUser() user?: AuthUser,
+    @Body() body?: AdTrackDto,
   ): Promise<void> {
     const dto: AdTrackDto = {
       ipAddress: ip,
       userAgent: req.headers['user-agent'],
+      deviceKey: body?.deviceKey,
     };
     return this.adService.trackImpression(id, user?.id || null, dto);
   }
@@ -50,10 +52,12 @@ export class AdPublicController {
     @Ip() ip: string,
     @Req() req: any,
     @CurrentUser() user?: AuthUser,
+    @Body() body?: AdTrackDto,
   ): Promise<void> {
     const dto: AdTrackDto = {
       ipAddress: ip,
       userAgent: req.headers['user-agent'],
+      deviceKey: body?.deviceKey,
     };
     return this.adService.trackClick(id, user?.id || null, dto);
   }
