@@ -1,6 +1,11 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { User } from '@contexts/identity/domain/entities/user.entity';
+import { UserStatus } from '@contexts/identity/domain/value-objects/user-role.vo';
+import { RefreshToken } from '@contexts/identity/domain/entities/refresh-token.entity';
+import { PasswordHasherService } from '@contexts/identity/domain/services/password-hasher.service';
 import { Profile } from '../../domain/entities/profile.entity';
 import { ProviderProfile } from '../../domain/entities/provider-profile.entity';
 import { UpdateProfileDto, ProfileResponseDto } from '../dto/profile.dto';
@@ -19,7 +24,12 @@ export class ProfileService {
     private providerRepository: Repository<ProviderProfile>,
     @InjectRepository(VerificationRequest)
     private verificationRepository: Repository<VerificationRequest>,
+    @InjectRepository(User)
+    private userRepository: Repository<User>,
+    @InjectRepository(RefreshToken)
+    private refreshTokenRepository: Repository<RefreshToken>,
     private stripeService: StripeService,
+    private passwordHasher: PasswordHasherService,
   ) {}
 
   async getOrCreateProfile(userId: string): Promise<Profile> {
@@ -39,6 +49,57 @@ export class ProfileService {
     const profile = await this.getOrCreateProfile(userId);
     const latestVerification = await this.getLatestVerification(profile.id);
     return this.mapToResponseDto(profile, latestVerification);
+  }
+
+  async deleteOwnAccount(userId: string, password: string): Promise<{ message: string }> {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const isPasswordValid = await this.passwordHasher.verify(user.passwordHash, password);
+    if (!isPasswordValid) {
+      throw new BadRequestException('Password is incorrect');
+    }
+
+    // Revoke every refresh token so all sessions end immediately.
+    const tokens = await this.refreshTokenRepository.find({ where: { user: { id: userId } } });
+    for (const token of tokens) {
+      token.revoke();
+    }
+    if (tokens.length) {
+      await this.refreshTokenRepository.save(tokens);
+    }
+
+    // Scrub personal identifiers. Transaction and booking records are retained
+    // in anonymized form to meet payment and tax record obligations.
+    const profile = await this.profileRepository.findOne({ where: { userId } });
+    if (profile) {
+      profile.fullName = undefined;
+      profile.displayName = 'Deleted user';
+      profile.bio = undefined;
+      profile.avatarUrl = undefined;
+      profile.coverImageUrl = undefined;
+      profile.birthdate = undefined;
+      profile.gender = undefined;
+      profile.location = undefined;
+      profile.country = undefined;
+      profile.city = undefined;
+      profile.website = undefined;
+      profile.university = undefined;
+      profile.socialLinks = undefined;
+      await this.profileRepository.save(profile);
+    }
+
+    user.email = `deleted-${user.id}@deleted.invalid`;
+    user.phoneNumber = undefined;
+    user.passwordHash = await this.passwordHasher.hash(randomUUID());
+    user.status = UserStatus.DELETED;
+    user.sessionVersion += 1;
+    user.lastLoginAt = undefined;
+    await this.userRepository.save(user);
+
+    return { message: 'Account deleted' };
   }
 
   async updateProfile(

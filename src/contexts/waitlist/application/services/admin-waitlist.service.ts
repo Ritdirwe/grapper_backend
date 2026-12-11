@@ -8,7 +8,9 @@ import { WaitlistEntry } from '../../domain/entities/waitlist-entry.entity';
 import { WaitlistDatabaseService } from '../../infrastructure/waitlist-database.service';
 import { WaitlistPromotionService } from './waitlist-promotion.service';
 import { User } from '@contexts/identity/domain/entities/user.entity';
-import { AdminWaitlistQueryDto } from '../dto/admin-waitlist.dto';
+import { AdminCreateWaitlistEntryDto, AdminWaitlistQueryDto } from '../dto/admin-waitlist.dto';
+import { WaitlistService } from './waitlist.service';
+import { WaitlistRole } from '../dto/waitlist.dto';
 import { AUDIT_WRITE_CONTRACT, AuditWriteContract } from '@shared/contracts/audit-write.contract';
 import { AuditAction } from '@contexts/ops/reporting/domain/value-objects/reporting-enums.vo';
 
@@ -33,6 +35,8 @@ export class AdminWaitlistService {
     private readonly source: DataSource,
     @Optional() @Inject(AUDIT_WRITE_CONTRACT)
     private readonly audit?: AuditWriteContract,
+    @Optional()
+    private readonly waitlistService?: WaitlistService,
   ) {}
 
   private async repository(): Promise<Repository<WaitlistEntry>> {
@@ -105,6 +109,56 @@ export class AdminWaitlistService {
     const entry = await repository.findOne({ where: { id } });
     if (!entry) throw new NotFoundException('Waitlist entry not found');
     return this.mapEntry(entry);
+  }
+
+  /**
+   * Admin-created waitlist entry. Registration uniqueness (live users and
+   * existing waitlist emails/phones) and the random temporary credential
+   * handling are shared with the public flow via WaitlistService.register;
+   * the admin reason is audited on the main database after creation.
+   */
+  async createEntry(
+    dto: AdminCreateWaitlistEntryDto,
+    actor: { userId: string; requestId?: string },
+  ) {
+    if (!this.waitlistService) {
+      throw new ServiceUnavailableException('Waitlist registration is unavailable');
+    }
+    const registered = await this.waitlistService.register({
+      email: dto.email,
+      phoneNumber: dto.phoneNumber,
+      role: dto.role as WaitlistRole,
+      fullName: dto.fullName,
+      businessName: dto.role === 'provider' ? dto.businessName : undefined,
+      skills: dto.role === 'provider' ? dto.skills : undefined,
+    } as any);
+
+    if (this.audit) {
+      try {
+        await this.source.transaction(async (manager) => {
+          await this.audit!.write(manager, {
+            eventKey: `waitlist-create:${randomUUID()}`,
+            actorId: actor.userId,
+            action: AuditAction.SYSTEM_ACTION,
+            targetType: 'waitlist_entry',
+            targetId: registered.id,
+            requestId: actor.requestId,
+            metadata: {
+              outcome: 'entry_created',
+              email: dto.email,
+              role: dto.role,
+              reason: dto.reason,
+            },
+          });
+        });
+      } catch (error) {
+        this.logger.error(
+          `Waitlist creation audit failed for entry ${registered.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    return this.getEntryDetail(registered.id);
   }
 
   async convertEntry(

@@ -11,6 +11,12 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Gender } from '../../domain/value-objects/user-enums.vo';
 import { VerificationResponseDto } from './verification.dto';
 
+export class DeleteAccountDto {
+  @ApiProperty({ example: 'Your current password' })
+  @IsString()
+  password: string;
+}
+
 export class UpdateProfileDto {
   @ApiProperty({ example: 'John Doe', required: false })
   @IsString()

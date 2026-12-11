@@ -1,5 +1,5 @@
 import {
-  Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, SetMetadata,
+  Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, SetMetadata,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
@@ -7,7 +7,7 @@ import { StaffPermissions } from '@common/decorators/staff-permissions.decorator
 import { AuthUser } from '@shared/types/auth-user.type';
 import { VerifiedStaffContext } from '@shared/contracts/staff-session.contract';
 import { AdminWaitlistService } from '../application/services/admin-waitlist.service';
-import { AdminWaitlistQueryDto } from '../application/dto/admin-waitlist.dto';
+import { AdminCreateWaitlistEntryDto, AdminWaitlistQueryDto } from '../application/dto/admin-waitlist.dto';
 
 /**
  * Administrative waitlist management (staff boundary enforced globally).
@@ -26,6 +26,19 @@ export class AdminWaitlistController {
   @ApiOperation({ summary: 'List waitlist entries (server-filtered, paginated)' })
   list(@Query() query: AdminWaitlistQueryDto) {
     return this.waitlist.listEntries(query);
+  }
+
+  @Post()
+  @StaffPermissions('ops.admin.waitlist.create')
+  @SetMetadata('staff-step-up', true)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add a waitlist entry from the admin (uniqueness rules shared with public registration)' })
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AdminCreateWaitlistEntryDto,
+    @Req() request: { staff?: VerifiedStaffContext; id?: string },
+  ) {
+    return this.waitlist.createEntry(dto, { userId: user.id, requestId: request.id });
   }
 
   @Get(':id')

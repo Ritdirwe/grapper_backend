@@ -8,6 +8,7 @@ import { WaitlistPromotionService } from '../../src/contexts/waitlist/applicatio
 import { AuditWriterService } from '../../src/infrastructure/audit/application/audit-writer.service';
 import { WaitlistEntry } from '../../src/contexts/waitlist/domain/entities/waitlist-entry.entity';
 import { WaitlistRole } from '../../src/contexts/waitlist/application/dto/waitlist.dto';
+import { WaitlistService } from '../../src/contexts/waitlist/application/services/waitlist.service';
 import { User } from '../../src/contexts/identity/domain/entities/user.entity';
 import { RefreshToken } from '../../src/contexts/identity/domain/entities/refresh-token.entity';
 import { Profile } from '../../src/contexts/identity/user-management/domain/entities/profile.entity';
@@ -45,6 +46,7 @@ test('PostgreSQL waitlist admin: filtered reads without secrets, idempotent conv
       source.getRepository(User),
       source,
       new AuditWriterService(),
+      new WaitlistService(waitlistDb, source.getRepository(User)),
     );
 
     const staff = await source.getRepository(User).save(source.getRepository(User).create({
@@ -180,11 +182,58 @@ test('PostgreSQL waitlist admin: filtered reads without secrets, idempotent conv
       (e: any) => e.getStatus() === 404,
     );
 
-    // --- Audited conversions (created/linked; idempotent replays are not re-audited) ---
-    const audits = await source.query(
-      `SELECT count(*)::int AS c FROM audit_logs WHERE target_type = 'waitlist_entry' AND action = 'system_action'`,
+    // --- Admin-created entries: shared uniqueness rules, then convertible ---
+    const adminCreated = await admin.createEntry({
+      email: 'walkin.provider@example.com',
+      phoneNumber: '+234-18005550',
+      role: 'provider',
+      fullName: 'Walk-in Provider',
+      businessName: 'Walkin Co',
+      skills: ['design'],
+      reason: 'Met at campus outreach',
+    } as any, { userId: staff.id });
+    assert.equal(adminCreated.email, 'walkin.provider@example.com');
+    assert.equal(adminCreated.role, 'provider');
+    assert.equal(adminCreated.isPromoted, false);
+
+    await assert.rejects(
+      admin.createEntry({
+        email: 'walkin.provider@example.com', role: 'user', reason: 'duplicate email',
+      } as any, { userId: staff.id }),
+      (e: any) => e.getStatus() === 409,
+      'duplicate waitlist email conflicts',
     );
-    assert.equal(audits[0].c, 3);
+    await assert.rejects(
+      admin.createEntry({
+        email: 'already.member@example.com', role: 'user', reason: 'duplicate of live account',
+      } as any, { userId: staff.id }),
+      (e: any) => e.getStatus() === 409,
+      'duplicate of a live user email conflicts',
+    );
+    await assert.rejects(
+      admin.createEntry({
+        email: 'someone.else@example.com', phoneNumber: '+234-18005550', role: 'user', reason: 'duplicate phone',
+      } as any, { userId: staff.id }),
+      (e: any) => e.getStatus() === 409,
+      'duplicate waitlist phone conflicts',
+    );
+
+    const convertedWalkin = await admin.convertEntry(adminCreated.id, { userId: staff.id });
+    assert.equal(convertedWalkin.outcome, 'created');
+    const walkinUser = await source.getRepository(User).findOne({
+      where: { id: convertedWalkin.userId },
+    });
+    assert.equal(walkinUser!.role, UserRole.PROVIDER);
+
+    // --- Audited creations and conversions (idempotent replays are not re-audited) ---
+    const audits = await source.query(
+      `SELECT metadata->>'outcome' AS outcome, count(*)::int AS c
+       FROM audit_logs WHERE target_type = 'waitlist_entry' AND action = 'system_action'
+       GROUP BY metadata->>'outcome'`,
+    );
+    const byOutcome = Object.fromEntries(audits.map((r: any) => [r.outcome, r.c]));
+    assert.equal(byOutcome.created + byOutcome.linked, 4, 'conversion audits');
+    assert.equal(byOutcome.entry_created, 1, 'creation audit');
   } finally {
     await source.dropDatabase().catch(() => undefined);
     await source.destroy();

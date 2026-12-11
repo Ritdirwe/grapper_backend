@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsObject,
+  IsUrl,
   Min,
   Max,
 } from 'class-validator';
@@ -43,6 +44,11 @@ export class UpdateProviderProfileDto {
   @IsString()
   @IsOptional()
   description?: string;
+
+  @ApiProperty({ example: 'https://cdn.example.com/cover.jpg', required: false })
+  @IsUrl()
+  @IsOptional()
+  coverImageUrl?: string;
 
   @ApiProperty({ example: ['JavaScript', 'NestJS', 'React'], isArray: true, required: false })
   @IsArray()
@@ -106,6 +112,9 @@ export class ProviderProfileResponseDto {
 
   @ApiProperty({ required: false })
   description?: string;
+
+  @ApiProperty({ required: false })
+  coverImageUrl?: string;
 
   @ApiProperty({ isArray: true, required: false })
   skills?: string[];

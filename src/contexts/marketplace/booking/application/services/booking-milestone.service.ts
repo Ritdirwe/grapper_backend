@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { assertMarketplaceCommunication } from '@common/utils/marketplace-communication';
 import { DataSource, Repository } from 'typeorm';
 import { Booking } from '../../domain/entities/booking.entity';
 import { BookingMilestone } from '../../domain/entities/booking-milestone.entity';
@@ -64,6 +65,10 @@ export class BookingMilestoneService {
 
     if (!dto.milestones.length) {
       throw new BadRequestException('At least one milestone is required');
+    }
+
+    for (const milestone of dto.milestones) {
+      assertMarketplaceCommunication(milestone.title, milestone.description);
     }
 
     const totalPercent = dto.milestones.reduce((sum, milestone) => sum + Number(milestone.percent || 0), 0);
@@ -175,6 +180,7 @@ export class BookingMilestoneService {
       throw new ForbiddenException('Only the customer can reject milestones');
     }
 
+    assertMarketplaceCommunication(reason);
     const milestones = await this.milestoneRepository.find({ where: { bookingId } });
     if (!milestones.length) {
       throw new BadRequestException('No milestone proposal found');
@@ -239,6 +245,10 @@ export class BookingMilestoneService {
       throw new ForbiddenException('Only the provider can submit milestone evidence');
     }
 
+    if (![BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS].includes(booking.status) || milestone.status === MilestoneStatus.PROPOSED) {
+      throw new BadRequestException('The booking and milestone plan must be confirmed before you can submit work');
+    }
+
     if (milestone.status === MilestoneStatus.APPROVED) {
       throw new BadRequestException('Approved milestones cannot accept new evidence');
     }
@@ -247,6 +257,7 @@ export class BookingMilestoneService {
       throw new BadRequestException('Evidence must include a file, note, or external URL');
     }
 
+    assertMarketplaceCommunication(dto.note, dto.externalUrl);
     const penaltySettings = await this.adminPenaltySettingsService.getCurrentSettings();
     const evidenceCountBefore = await this.evidenceRepository.count({ where: { bookingId, milestoneId } });
     const evidencePenalty = this.calculateProviderEvidencePenalty(
@@ -436,6 +447,7 @@ export class BookingMilestoneService {
       throw new BadRequestException('Approved milestones cannot be rejected');
     }
 
+    assertMarketplaceCommunication(reason);
     const penaltySettings = await this.adminPenaltySettingsService.getCurrentSettings();
     const rejectionPenalty = this.getMilestoneRejectionPenalty(milestone, penaltySettings);
 

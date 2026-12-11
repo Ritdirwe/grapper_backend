@@ -237,6 +237,7 @@ export class ProviderProfileService {
       userId: profile.userId,
       businessName: profile.businessName,
       description: profile.description,
+      coverImageUrl: profile.coverImageUrl,
       skills: profile.skills,
       certifications: profile.certifications,
       yearsOfExperience: profile.yearsOfExperience,

@@ -17,6 +17,9 @@ export class ProviderProfile extends BaseEntity {
   @Column({ type: 'text', nullable: true })
   description?: string;
 
+  @Column({ name: 'cover_image_url', nullable: true })
+  coverImageUrl?: string;
+
   @Column({ type: 'jsonb', nullable: true })
   skills?: string[];
 

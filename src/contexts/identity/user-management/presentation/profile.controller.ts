@@ -1,7 +1,7 @@
-import { Controller, Get, Put, Body, Param, UseGuards, Post } from '@nestjs/common';
+import { Controller, Get, Put, Body, Param, UseGuards, Post, Delete } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { ProfileService } from '../application/services/profile.service';
-import { UpdateProfileDto, ProfileResponseDto } from '../application/dto/profile.dto';
+import { UpdateProfileDto, ProfileResponseDto, DeleteAccountDto } from '../application/dto/profile.dto';
 import { SubmitVerificationDto, VerificationResponseDto } from '../application/dto/verification.dto';
 import { JwtAuthGuard } from '@common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '@common/guards/permissions.guard';
@@ -41,6 +41,18 @@ export class ProfileController {
     @Body() dto: UpdateProfileDto,
   ): Promise<ProfileResponseDto> {
     return this.profileService.updateProfile(user.id, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Delete('me')
+  @ApiOperation({ summary: 'Delete the signed-in user account after password confirmation' })
+  @ApiResponse({ status: 200, description: 'Account deleted and all sessions revoked' })
+  async deleteMyAccount(
+    @CurrentUser() user: User,
+    @Body() dto: DeleteAccountDto,
+  ): Promise<{ message: string }> {
+    return this.profileService.deleteOwnAccount(user.id, dto.password);
   }
 
   @Public()

@@ -8,14 +8,15 @@ const outsidePayment = /\b(?:(?:pay|send\s+(?:the\s+)?(?:payment|deposit|balance
 
 export function assertMarketplaceCommunication(...values: (string | undefined)[]): void {
   for (const value of values) {
-    if (!value) continue;
+    if (typeof value !== 'string' || !value) continue;
     const text = value.normalize('NFKC').replace(/[\u200B-\u200D\u2060\uFEFF]/gu, '');
+    const prose = text.replace(/https?:\/\/[^\s"'<>]+/gi, ' ');
     if (
-      emailAddress.test(text) ||
-      phoneOrAccountNumber.test(text) ||
       contactLink.test(text) ||
-      contactRequest.test(text) ||
-      outsidePayment.test(text)
+      emailAddress.test(prose) ||
+      phoneOrAccountNumber.test(prose) ||
+      contactRequest.test(prose) ||
+      outsidePayment.test(prose)
     ) {
       throw new BadRequestException(
         'Keep messages and payments on Grapper. Remove personal contact details or requests to use another service.',
