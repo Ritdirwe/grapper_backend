@@ -37,6 +37,50 @@ export class AdminStaffController {
     return this.lifecycle.createStaff(dto, request.staff.userId, request.id);
   }
 
+  @Get('roles')
+  @StaffPermissions('ops.staff.read')
+  roles() { return this.reads.roles(); }
+
+  @Get('permissions')
+  @StaffPermissions('ops.staff.read')
+  permissions() { return this.reads.permissions(); }
+
+  @Get('mfa-policy')
+  @StaffPermissions('ops.staff.read')
+  async mfaPolicy() {
+    return { globalMfaRequired: await this.access.isGlobalMfaRequired() };
+  }
+
+  @Put('mfa-policy')
+  @StaffPermissions('ops.staff.roles.assign')
+  setMfaPolicy(
+    @Body() dto: AdminGlobalMfaPolicyDto,
+    @Req() request: StaffRequest,
+  ) {
+    return this.access.setGlobalMfaRequired({
+      actorId: request.staff.userId,
+      required: dto.required,
+      reason: dto.reason,
+      requestId: request.id,
+    });
+  }
+
+  @Put('roles/:roleKey/permissions')
+  @SetMetadata('staff-step-up', true)
+  @HttpCode(204)
+  @StaffPermissions('ops.staff.permissions.update')
+  setPermissions(
+    @Param('roleKey') roleKey: string,
+    @Body() dto: AdminStaffPermissionsDto, @Req() request: StaffRequest,
+  ) {
+    return this.access.setRolePermissions({
+      ...dto, roleKey, actorId: request.staff.userId, requestId: request.id,
+      actorSessionId: request.staff.sessionId, actorAccessRevision: request.staff.accessRevision,
+      actorSessionVersion: request.staff.sessionVersion,
+      actorAccessGeneration: request.staff.accessGeneration,
+    });
+  }
+
   @Put(':userId')
   @StaffPermissions('ops.staff.roles.assign')
   update(
@@ -80,34 +124,6 @@ export class AdminStaffController {
     return this.lifecycle.deleteStaff(userId, dto, request.staff.userId, request.id);
   }
 
-  @Get('roles')
-  @StaffPermissions('ops.staff.read')
-  roles() { return this.reads.roles(); }
-
-  @Get('permissions')
-  @StaffPermissions('ops.staff.read')
-  permissions() { return this.reads.permissions(); }
-
-  @Get('mfa-policy')
-  @StaffPermissions('ops.staff.read')
-  async mfaPolicy() {
-    return { globalMfaRequired: await this.access.isGlobalMfaRequired() };
-  }
-
-  @Put('mfa-policy')
-  @StaffPermissions('ops.staff.roles.assign')
-  setMfaPolicy(
-    @Body() dto: AdminGlobalMfaPolicyDto,
-    @Req() request: StaffRequest,
-  ) {
-    return this.access.setGlobalMfaRequired({
-      actorId: request.staff.userId,
-      required: dto.required,
-      reason: dto.reason,
-      requestId: request.id,
-    });
-  }
-
   @Put(':userId/roles')
   @SetMetadata('staff-step-up', true)
   @HttpCode(204)
@@ -118,22 +134,6 @@ export class AdminStaffController {
   ) {
     return this.access.setUserRoles({
       ...dto, userId, actorId: request.staff.userId, requestId: request.id,
-      actorSessionId: request.staff.sessionId, actorAccessRevision: request.staff.accessRevision,
-      actorSessionVersion: request.staff.sessionVersion,
-      actorAccessGeneration: request.staff.accessGeneration,
-    });
-  }
-
-  @Put('roles/:roleKey/permissions')
-  @SetMetadata('staff-step-up', true)
-  @HttpCode(204)
-  @StaffPermissions('ops.staff.permissions.update')
-  setPermissions(
-    @Param('roleKey') roleKey: string,
-    @Body() dto: AdminStaffPermissionsDto, @Req() request: StaffRequest,
-  ) {
-    return this.access.setRolePermissions({
-      ...dto, roleKey, actorId: request.staff.userId, requestId: request.id,
       actorSessionId: request.staff.sessionId, actorAccessRevision: request.staff.accessRevision,
       actorSessionVersion: request.staff.sessionVersion,
       actorAccessGeneration: request.staff.accessGeneration,

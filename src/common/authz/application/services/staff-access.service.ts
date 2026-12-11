@@ -100,17 +100,23 @@ export class StaffAccessService implements OnModuleInit {
   /** Global MFA switch. Secure default: required unless explicitly set to false. */
   globalMfaRequired(): boolean {
     const value = this.config?.get<string | boolean>('STAFF_MFA_REQUIRED');
-    return !(value === false || value === 'false' || value === '0');
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      return !(normalized === 'false' || normalized === '0' || normalized === 'off');
+    }
+    return true;
   }
 
   /** Effective global MFA policy: DB override (`staff.mfa_required`) or env fallback. */
-  async isGlobalMfaRequired(manager: EntityManager = this.source.manager): Promise<boolean> {
+  async isGlobalMfaRequired(): Promise<boolean> {
     try {
-      const [row] = await manager.query(
+      const [row] = await this.source.query(
         `SELECT value FROM admin_general_settings WHERE key = 'staff.mfa_required' LIMIT 1`,
       );
-      if (row && typeof row.value === 'boolean') {
-        return row.value;
+      if (row) {
+        if (typeof row.value === 'boolean') return row.value;
+        if (typeof row.value === 'string') return row.value.trim().toLowerCase() === 'true';
       }
     } catch {
       // Fallback to env switch if admin_general_settings table is not present.
@@ -158,7 +164,7 @@ export class StaffAccessService implements OnModuleInit {
     }
     const roles = row.roles.filter((role: string) => (STAFF_ROLES as readonly string[]).includes(role)).sort();
     if (!roles.length) throw new ForbiddenException('No recognized staff membership');
-    const globalMfa = await this.isGlobalMfaRequired(manager);
+    const globalMfa = await this.isGlobalMfaRequired();
     const mfaRequired = globalMfa || row.mfa_required === true;
     return {
       userId,
@@ -327,7 +333,7 @@ export class StaffAccessService implements OnModuleInit {
       await this.writeAudit(manager, change, 'staff.mfa_requirement.set', change.userId, {
         before: { mfaRequired: state.mfa_required === true },
         after: { mfaRequired: change.required },
-        globalMfaRequired: await this.isGlobalMfaRequired(manager),
+        globalMfaRequired: await this.isGlobalMfaRequired(),
       });
     });
   }
@@ -345,7 +351,7 @@ export class StaffAccessService implements OnModuleInit {
       await this.lockMutations(manager);
       const actor = await this.getContext(change.actorId, {}, manager);
       this.assertOwner(actor, 'ops.staff.roles.assign');
-      const previous = await this.isGlobalMfaRequired(manager);
+      const previous = await this.isGlobalMfaRequired();
       await manager.query(
         `INSERT INTO admin_general_settings(key, value, version, updated_by, update_reason, updated_at)
          VALUES ('staff.mfa_required', $1::jsonb, 1, $2, $3, now())
