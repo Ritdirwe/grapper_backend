@@ -10,6 +10,8 @@ import { UserSearch } from '@contexts/identity/user-management/domain/entities/u
 import { VerificationRequest } from '@contexts/identity/user-management/domain/entities/verification-request.entity';
 import { StrikeEvent } from '@contexts/identity/user-management/domain/entities/strike-event.entity';
 import { User } from '@contexts/identity/domain/entities/user.entity';
+import { RefreshToken } from '@contexts/identity/domain/entities/refresh-token.entity';
+import { PasswordHasherService } from '@contexts/identity/domain/services/password-hasher.service';
 import { ProfileService } from '@contexts/identity/user-management/application/services/profile.service';
 import { ProfileReadService } from '@contexts/identity/user-management/application/services/profile-read.service';
 import { ProviderProfileService } from '@contexts/identity/user-management/application/services/provider-profile.service';
@@ -42,6 +44,7 @@ import { NotificationModule } from '@contexts/community/notification/notificatio
       VerificationRequest,
       StrikeEvent,
       User,
+      RefreshToken,
     ]),
     PaymentModule,
     AuditModule,
@@ -57,6 +60,7 @@ import { NotificationModule } from '@contexts/community/notification/notificatio
     UserSearchController,
   ],
   providers: [
+    PasswordHasherService,
     ProfileService,
     ProfileReadService,
     {

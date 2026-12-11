@@ -63,19 +63,43 @@ export class WaitlistPromotionService {
     }
 
     const existingUser = await this.userRepository.findOne({ where: { email: entry.email } });
-    const user = existingUser || this.userRepository.create({ email: entry.email });
+    if (existingUser) {
+      // Link only: never overwrite an existing account's role, password or
+      // verification state when a waitlist entry is converted into it.
+      entry.isPromoted = true;
+      entry.promotedUserId = existingUser.id;
+      entry.promotedAt = new Date();
+      await waitlistRepository.save(entry);
+      return 'promoted';
+    }
+
+    const user = this.userRepository.create({ email: entry.email });
 
     user.phoneNumber = entry.phoneNumber ?? user.phoneNumber;
-    if (!existingUser) {
-      user.passwordHash = entry.passwordHash;
-    }
+    user.passwordHash = entry.passwordHash;
     user.role = entry.role === WaitlistRole.PROVIDER ? UserRole.PROVIDER : UserRole.USER;
     user.status = UserStatus.ACTIVE;
     user.emailVerified = false;
     user.phoneVerified = false;
     user.mustResetPassword = true;
 
-    const savedUser = await this.userRepository.save(user);
+    let savedUser;
+    try {
+      savedUser = await this.userRepository.save(user);
+    } catch (error: any) {
+      // Concurrent conversion won the email unique race: link to that account.
+      if (error?.code === '23505') {
+        const winner = await this.userRepository.findOne({ where: { email: entry.email } });
+        if (winner) {
+          entry.isPromoted = true;
+          entry.promotedUserId = winner.id;
+          entry.promotedAt = new Date();
+          await waitlistRepository.save(entry);
+          return 'promoted';
+        }
+      }
+      throw error;
+    }
 
     const profile =
       (await this.profileRepository.findOne({ where: { userId: savedUser.id } })) ||
@@ -123,7 +147,15 @@ export class WaitlistPromotionService {
     entry.promotedAt = new Date();
     await waitlistRepository.save(entry);
 
-    await this.authService.requestPasswordReset({ email: savedUser.email });
+    try {
+      await this.authService.requestPasswordReset({ email: savedUser.email });
+    } catch (error) {
+      // The account and linkage are already committed; a mail failure must
+      // not retroactively fail the conversion (reset can be re-requested).
+      this.logger.warn(
+        `Password reset email failed for promoted user ${savedUser.email}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
     return 'promoted';
   }
