@@ -15,12 +15,12 @@ export class Review extends BaseEntity {
   @Column({ name: 'service_id' })
   serviceId: string;
 
-  @ManyToOne(() => User)
+  @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: 'reviewer_id' })
-  reviewer: User;
+  reviewer?: User;
 
-  @Column({ name: 'reviewer_id' })
-  reviewerId: string;
+  @Column({ name: 'reviewer_id', nullable: true })
+  reviewerId?: string;
 
   @Column({ name: 'booking_id', nullable: true })
   bookingId?: string;
