@@ -16,6 +16,8 @@ import {
 } from '@nestjs/common';
 import { AdminUserService } from '../application/services/admin-user.service';
 import {
+  AdminCreateUserDto,
+  AdminDeleteUserDto,
   AdminUpdateUserDto,
   AdminUpdateProfileDto,
   AdminUserStatusTransitionDto,
@@ -64,6 +66,19 @@ export class AdminUserController {
     @Query() query: AdminUserListQueryDto,
   ): Promise<PaginatedResponseDto<AdminUserResponseDto>> {
     return this.adminUserService.getAllUsers(query);
+  }
+
+  @Post()
+  @Permissions(PERMISSIONS.OPS_USER_MANAGEMENT_UPDATE)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a user or provider account from admin' })
+  @ApiResponse({ status: 201, type: AdminUserResponseDto })
+  async createUser(
+    @CurrentUser() admin: AuthUser,
+    @Body() dto: AdminCreateUserDto,
+    @Req() request: { id?: string },
+  ): Promise<AdminUserResponseDto> {
+    return this.adminUserService.createUser(dto, admin.id, request.id);
   }
 
   @Get('verifications')
@@ -250,6 +265,20 @@ export class AdminUserController {
     @Req() request: { id?: string },
   ): Promise<AdminUserResponseDto> {
     return this.adminUserService.activateUser(userId, dto, admin.id, request.id);
+  }
+
+  @Delete(':userId')
+  @Permissions(PERMISSIONS.OPS_USER_STATUS_MANAGE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete a user or provider account' })
+  @ApiResponse({ status: 200, type: AdminUserResponseDto })
+  async deleteUser(
+    @CurrentUser() admin: AuthUser,
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Body() dto: AdminDeleteUserDto,
+    @Req() request: { id?: string },
+  ): Promise<AdminUserResponseDto> {
+    return this.adminUserService.deleteUser(userId, dto, admin.id, request.id);
   }
 
   @Post(':userId/verify')

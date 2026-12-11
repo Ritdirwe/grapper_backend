@@ -7,6 +7,8 @@ import { DataSource, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { User } from '../../../domain/entities/user.entity';
 import { Profile } from '../../domain/entities/profile.entity';
+import { ProviderProfile } from '../../domain/entities/provider-profile.entity';
+import { PasswordHasherService } from '../../../domain/services/password-hasher.service';
 import { StrikeChangeType, StrikeEvent } from '../../domain/entities/strike-event.entity';
 import { VerificationRequest } from '../../domain/entities/verification-request.entity';
 import { UserRole, UserStatus } from '../../../domain/value-objects/user-role.vo';
@@ -14,6 +16,8 @@ import { VerificationStatus } from '../../domain/value-objects/user-enums.vo';
 import { NotificationOrchestratorService } from '@contexts/community/notification/application/services/notification-orchestrator.service';
 import { NotificationCategory } from '@contexts/community/notification/application/dto/notification-event.dto';
 import {
+  AdminCreateUserDto,
+  AdminDeleteUserDto,
   AdminUpdateUserDto,
   AdminUpdateProfileDto,
   AdminUserStatusTransitionDto,
@@ -47,8 +51,11 @@ export class AdminUserService {
     private userRepository: Repository<User>,
     @InjectRepository(Profile)
     private profileRepository: Repository<Profile>,
+    @InjectRepository(ProviderProfile)
+    private providerProfileRepository: Repository<ProviderProfile>,
     @InjectRepository(VerificationRequest)
     private verificationRepository: Repository<VerificationRequest>,
+    private readonly passwordHasher: PasswordHasherService,
     private readonly permissionsService: PermissionsService,
     private readonly source: DataSource,
     @Optional() @Inject(AUDIT_WRITE_CONTRACT)
@@ -154,6 +161,10 @@ export class AdminUserService {
 
     if (status) {
       queryBuilder.andWhere('user.status = :status', { status });
+    } else {
+      queryBuilder.andWhere('user.status != :deletedStatus', {
+        deletedStatus: UserStatus.DELETED,
+      });
     }
 
     if (verificationStatus) {
@@ -263,6 +274,132 @@ export class AdminUserService {
     return this.mapToAdminResponseDto(user, profile);
   }
 
+  async createUser(
+    dto: AdminCreateUserDto,
+    actorId: string,
+    requestId?: string,
+  ): Promise<AdminUserResponseDto> {
+    const email = dto.email.trim().toLowerCase();
+    const phoneNumber = dto.phoneNumber?.trim() || undefined;
+
+    const existingByEmail = await this.userRepository.findOne({ where: { email } });
+    if (existingByEmail) {
+      throw new ConflictException('A user with this email already exists');
+    }
+
+    if (phoneNumber) {
+      const existingByPhone = await this.userRepository.findOne({ where: { phoneNumber } });
+      if (existingByPhone) {
+        throw new ConflictException('A user with this phone number already exists');
+      }
+    }
+
+    const passwordHash = await this.passwordHasher.hash(dto.password);
+    const verificationStatus = dto.verificationStatus ?? VerificationStatus.UNVERIFIED;
+
+    const { user, profile } = await this.source.transaction(async (manager) => {
+      const createdUser = manager.getRepository(User).create({
+        email,
+        passwordHash,
+        phoneNumber,
+        role: dto.role,
+        status: UserStatus.ACTIVE,
+        emailVerified: dto.emailVerified ?? true,
+      });
+      const savedUser = await manager.getRepository(User).save(createdUser);
+
+      const createdProfile = manager.getRepository(Profile).create({
+        userId: savedUser.id,
+        fullName: dto.fullName.trim(),
+        displayName: dto.displayName?.trim() || dto.fullName.trim(),
+        city: dto.city?.trim() || undefined,
+        country: dto.country?.trim() || undefined,
+        university: dto.university?.trim() || undefined,
+        bio: dto.bio?.trim() || undefined,
+        verificationStatus,
+        verifiedAt: verificationStatus === VerificationStatus.VERIFIED ? new Date() : undefined,
+      });
+      const savedProfile = await manager.getRepository(Profile).save(createdProfile);
+
+      if (dto.role === UserRole.PROVIDER) {
+        const createdProviderProfile = manager.getRepository(ProviderProfile).create({
+          userId: savedUser.id,
+          businessName: dto.businessName?.trim() || dto.displayName?.trim() || dto.fullName.trim(),
+          description: dto.description?.trim() || dto.bio?.trim() || undefined,
+        });
+        await manager.getRepository(ProviderProfile).save(createdProviderProfile);
+      }
+
+      if (this.audit) {
+        await this.audit.write(manager, {
+          eventKey: `people:create:${randomUUID()}`,
+          actorId,
+          action: AuditAction.SYSTEM_ACTION,
+          targetType: 'user',
+          targetId: savedUser.id,
+          requestId,
+          metadata: { operation: 'admin_user_created', role: dto.role, email },
+        });
+      }
+
+      return { user: savedUser, profile: savedProfile };
+    });
+
+    await this.permissionsService.assignRoleToUser(user.id, dto.role, actorId).catch(() => undefined);
+    return this.mapToAdminResponseDto(user, profile);
+  }
+
+  async deleteUser(
+    userId: string,
+    dto: AdminDeleteUserDto,
+    actorId: string,
+    requestId?: string,
+  ): Promise<AdminUserResponseDto> {
+    if (userId === actorId) {
+      throw new BadRequestException('Cannot delete your own account');
+    }
+    const audit = this.requireAudit();
+    return this.source.transaction(async (manager) => {
+      const user = await manager.getRepository(User).findOne({
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) throw new NotFoundException('User not found');
+      if (dto.expectedStatus && user.status !== dto.expectedStatus) {
+        throw new ConflictException('User status changed; reload before retrying');
+      }
+      if (user.status === UserStatus.DELETED) {
+        throw new ConflictException('User is already deleted');
+      }
+      const before = user.status;
+      user.status = UserStatus.DELETED;
+      user.sessionVersion = (user.sessionVersion ?? 1) + 1;
+      user.bannedAt = new Date();
+      user.banReason = dto.reason.trim();
+      await manager.getRepository(User).save(user);
+      await manager.query(
+        'UPDATE staff_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+        [userId],
+      );
+      await audit.write(manager, {
+        eventKey: `people:delete:${randomUUID()}`,
+        actorId,
+        action: AuditAction.USER_BANNED,
+        targetType: 'user',
+        targetId: userId,
+        requestId,
+        metadata: {
+          operation: 'admin_user_deleted',
+          before,
+          after: UserStatus.DELETED,
+          reason: dto.reason.trim(),
+        },
+      });
+      const profile = await manager.getRepository(Profile).findOne({ where: { userId } });
+      return this.mapToAdminResponseDto(user, profile ?? undefined);
+    });
+  }
+
   private requireAudit() {
     if (!this.audit) {
       throw new ServiceUnavailableException('Audited people transitions are unavailable');
@@ -294,7 +431,7 @@ export class AdminUserService {
       const allowedFrom: Record<string, UserStatus[]> = {
         [UserStatus.SUSPENDED]: [UserStatus.ACTIVE],
         [UserStatus.BANNED]: [UserStatus.ACTIVE, UserStatus.SUSPENDED],
-        [UserStatus.ACTIVE]: [UserStatus.SUSPENDED, UserStatus.BANNED],
+        [UserStatus.ACTIVE]: [UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED],
       };
       if (!allowedFrom[target]?.includes(user.status)) {
         throw new ConflictException(`Cannot move a ${user.status} account to ${target}`);

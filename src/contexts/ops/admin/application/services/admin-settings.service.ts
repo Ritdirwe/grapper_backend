@@ -13,7 +13,8 @@ import { CURRENCY_EXPONENTS } from '@contexts/billing/payment/domain/services/mo
 export type GeneralSettingKey =
   | 'ads.review_required'
   | 'support.first_response_sla_hours'
-  | 'platform.default_currency';
+  | 'platform.default_currency'
+  | 'staff.mfa_required';
 
 interface SettingDefinition {
   key: GeneralSettingKey;
@@ -57,6 +58,16 @@ export const GENERAL_SETTING_DEFINITIONS: SettingDefinition[] = [
     validate(value) {
       if (typeof value !== 'string' || !SUPPORTED_CURRENCIES.includes(value.toUpperCase())) {
         throw new UnprocessableEntityException(`platform.default_currency must be one of ${SUPPORTED_CURRENCIES.join(', ')}`);
+      }
+    },
+  },
+  {
+    key: 'staff.mfa_required',
+    defaultValue: true,
+    description: 'When true, all staff accounts must complete MFA on sign-in regardless of per-account MFA flags.',
+    validate(value) {
+      if (typeof value !== 'boolean') {
+        throw new UnprocessableEntityException('staff.mfa_required must be a boolean');
       }
     },
   },

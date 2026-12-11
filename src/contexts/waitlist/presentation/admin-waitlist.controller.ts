@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, SetMetadata,
+  Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
@@ -30,7 +30,6 @@ export class AdminWaitlistController {
 
   @Post()
   @StaffPermissions('ops.admin.waitlist.create')
-  @SetMetadata('staff-step-up', true)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add a waitlist entry from the admin (uniqueness rules shared with public registration)' })
   create(
@@ -50,7 +49,6 @@ export class AdminWaitlistController {
 
   @Post(':id/convert')
   @StaffPermissions('ops.admin.waitlist.convert')
-  @SetMetadata('staff-step-up', true)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Convert a waitlisted entry into its user/provider account (idempotent, audited)' })
   convert(

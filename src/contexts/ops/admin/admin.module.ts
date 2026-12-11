@@ -35,6 +35,8 @@ import { ReportingModule } from '../reporting/reporting.module';
 import { AdminMeController } from './presentation/admin-me.controller';
 import { AdminStaffController } from './presentation/admin-staff.controller';
 import { StaffManagementReadService } from './application/services/staff-management-read.service';
+import { StaffLifecycleService } from './application/services/staff-lifecycle.service';
+import { PasswordHasherService } from '@contexts/identity/domain/services/password-hasher.service';
 import { AdminStaffChangeRequestsController } from './presentation/admin-staff-change-requests.controller';
 import { AdminUserContextController } from './presentation/admin-user-context.controller';
 import { AdminUserContextService } from './application/services/admin-user-context.service';
@@ -83,6 +85,8 @@ import { BOOKING_OPERATIONS_CONTRACT } from '@shared/contracts/booking-operation
     AdminWorkloadService, AdminExportService, AdminIncidentsService, AdminIntegrationsService,
     { provide: APP_FILTER, useClass: RedactedExceptionFilter },
     StaffManagementReadService,
+    StaffLifecycleService,
+    PasswordHasherService,
     AdminUserContextService, AdminBookingOperationsService, AdminCatalogReadService, AccountRiskFlagsService,
     { provide: BOOKING_OPERATIONS_CONTRACT, useExisting: AdminBookingOperationsService },
   ],

@@ -103,6 +103,21 @@ export class StaffAccessService implements OnModuleInit {
     return !(value === false || value === 'false' || value === '0');
   }
 
+  /** Effective global MFA policy: DB override (`staff.mfa_required`) or env fallback. */
+  async isGlobalMfaRequired(manager: EntityManager = this.source.manager): Promise<boolean> {
+    try {
+      const [row] = await manager.query(
+        `SELECT value FROM admin_general_settings WHERE key = 'staff.mfa_required' LIMIT 1`,
+      );
+      if (row && typeof row.value === 'boolean') {
+        return row.value;
+      }
+    } catch {
+      // Fallback to env switch if admin_general_settings table is not present.
+    }
+    return this.globalMfaRequired();
+  }
+
   async onModuleInit(): Promise<void> {
     // Definitions only. Never recreate assignments, or regrant removed matrix entries.
     for (const role of STAFF_ROLES) {
@@ -143,7 +158,8 @@ export class StaffAccessService implements OnModuleInit {
     }
     const roles = row.roles.filter((role: string) => (STAFF_ROLES as readonly string[]).includes(role)).sort();
     if (!roles.length) throw new ForbiddenException('No recognized staff membership');
-    const mfaRequired = this.globalMfaRequired() || row.mfa_required === true;
+    const globalMfa = await this.isGlobalMfaRequired(manager);
+    const mfaRequired = globalMfa || row.mfa_required === true;
     return {
       userId,
       roles,
@@ -311,9 +327,45 @@ export class StaffAccessService implements OnModuleInit {
       await this.writeAudit(manager, change, 'staff.mfa_requirement.set', change.userId, {
         before: { mfaRequired: state.mfa_required === true },
         after: { mfaRequired: change.required },
-        globalMfaRequired: this.globalMfaRequired(),
+        globalMfaRequired: await this.isGlobalMfaRequired(manager),
       });
     });
+  }
+
+  async setGlobalMfaRequired(change: {
+    actorId: string;
+    required: boolean;
+    reason: string;
+    requestId?: string;
+  }): Promise<{ globalMfaRequired: boolean }> {
+    if (!change.reason?.trim()) {
+      throw new BadRequestException('A reason is required');
+    }
+    await this.source.transaction(async (manager) => {
+      await this.lockMutations(manager);
+      const actor = await this.getContext(change.actorId, {}, manager);
+      this.assertOwner(actor, 'ops.staff.roles.assign');
+      const previous = await this.isGlobalMfaRequired(manager);
+      await manager.query(
+        `INSERT INTO admin_general_settings(key, value, version, updated_by, update_reason, updated_at)
+         VALUES ('staff.mfa_required', $1::jsonb, 1, $2, $3, now())
+         ON CONFLICT (key) DO UPDATE SET
+           value = EXCLUDED.value,
+           version = admin_general_settings.version + 1,
+           updated_by = EXCLUDED.updated_by,
+           update_reason = EXCLUDED.update_reason,
+           updated_at = now()`,
+        [JSON.stringify(change.required), change.actorId, change.reason.trim()],
+      );
+      await this.writeAudit(
+        manager,
+        { actorId: change.actorId, reason: change.reason.trim(), requestId: change.requestId },
+        'staff.mfa_policy.set',
+        'staff.mfa_required',
+        { before: previous, after: change.required },
+      );
+    });
+    return { globalMfaRequired: change.required };
   }
 
   private async assertCurrentActor(

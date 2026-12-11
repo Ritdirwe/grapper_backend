@@ -1,5 +1,8 @@
 import {
+  IsBoolean,
+  IsEmail,
   IsEnum,
+  IsIn,
   IsOptional,
   IsString,
   IsInt,
@@ -12,6 +15,93 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { UserRole, UserStatus } from '../../../domain/value-objects/user-role.vo';
 import { VerificationStatus } from '../../domain/value-objects/user-enums.vo';
+
+export class AdminCreateUserDto {
+  @ApiProperty({ example: 'user@grapper.com' })
+  @IsEmail()
+  email: string;
+
+  @ApiProperty({ example: 'StrongPass!2026' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password: string;
+
+  @ApiProperty({ enum: [UserRole.USER, UserRole.PROVIDER], default: UserRole.USER })
+  @IsIn([UserRole.USER, UserRole.PROVIDER])
+  role: UserRole = UserRole.USER;
+
+  @ApiProperty({ example: 'Jane Doe' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  fullName: string;
+
+  @ApiProperty({ required: false, example: 'Jane' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  displayName?: string;
+
+  @ApiProperty({ required: false, example: '+2348012345678' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phoneNumber?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  country?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  university?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  bio?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  businessName?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiProperty({ required: false, default: true })
+  @IsOptional()
+  @IsBoolean()
+  emailVerified?: boolean;
+
+  @ApiProperty({ required: false, enum: VerificationStatus })
+  @IsOptional()
+  @IsEnum(VerificationStatus)
+  verificationStatus?: VerificationStatus;
+}
+
+export class AdminDeleteUserDto {
+  @ApiProperty({ required: false, enum: UserStatus })
+  @IsOptional()
+  @IsEnum(UserStatus)
+  expectedStatus?: UserStatus;
+
+  @ApiProperty({ example: 'Account removed by administrator' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason: string;
+}
 
 /**
  * Generic core-account edit. Role and status are deliberately NOT accepted
