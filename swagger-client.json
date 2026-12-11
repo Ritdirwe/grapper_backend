@@ -421,6 +421,39 @@
         "x-audience": [
           "shared"
         ]
+      },
+      "delete": {
+        "operationId": "ProfileController_deleteMyAccount",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account deleted and all sessions revoked"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete the signed-in user account after password confirmation",
+        "tags": [
+          "User Profiles"
+        ],
+        "description": "Delete the signed-in user account after password confirmation. Audience: shared. Owner: shared.",
+        "x-owner": "shared",
+        "x-audience": [
+          "shared"
+        ]
       }
     },
     "/api/profiles/{userId}": {
@@ -7699,6 +7732,10 @@
           "userId": {
             "type": "string"
           },
+          "email": {
+            "type": "string",
+            "example": "user@example.com"
+          },
           "code": {
             "type": "string",
             "example": "123456"
@@ -7710,7 +7747,6 @@
           }
         },
         "required": [
-          "userId",
           "code",
           "newPassword"
         ]
@@ -7987,6 +8023,18 @@
           }
         }
       },
+      "DeleteAccountDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "example": "Your current password"
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
       "PublicProviderProfileDto": {
         "type": "object",
         "properties": {
@@ -8125,6 +8173,10 @@
             "type": "string",
             "example": "Providing high-quality software development services."
           },
+          "coverImageUrl": {
+            "type": "string",
+            "example": "https://cdn.example.com/cover.jpg"
+          },
           "skills": {
             "example": [
               "JavaScript",
@@ -8192,6 +8244,9 @@
             "type": "string"
           },
           "description": {
+            "type": "string"
+          },
+          "coverImageUrl": {
             "type": "string"
           },
           "skills": {
@@ -13722,6 +13777,50 @@
           "role",
           "isPromoted",
           "createdAt"
+        ]
+      },
+      "AdminCreateWaitlistEntryDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "person@example.com"
+          },
+          "phoneNumber": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "provider"
+            ]
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "businessName": {
+            "type": "string",
+            "description": "Provider entries only"
+          },
+          "skills": {
+            "description": "Provider entries only",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "Met at campus outreach; wants early access",
+            "minLength": 3,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "email",
+          "role",
+          "reason"
         ]
       }
     }

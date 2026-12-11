@@ -33,6 +33,7 @@ import { PaymentService } from '@contexts/billing/payment/application/services/p
 import { TransactionType } from '@contexts/billing/payment/domain/value-objects/payment-enums.vo';
 import { PayableEntityType, VerifyPaymentDto } from '@contexts/billing/payment/application/dto/payment.dto';
 import { EmailService } from '@infrastructure/email/email.service';
+import { renderBookingCheckoutEmail } from '@infrastructure/email/email-templates';
 import { NotificationOrchestratorService } from '@contexts/community/notification/application/services/notification-orchestrator.service';
 import { NotificationCategory } from '@contexts/community/notification/application/dto/notification-event.dto';
 import { NotificationType } from '@contexts/community/notification/domain/value-objects/notification-type.vo';
@@ -710,19 +711,11 @@ export class BookingService {
 
     await this.emailService.sendEmail({
       to: customerEmail,
-      subject: `Your booking is confirmed${booking.service?.title ? `: ${booking.service.title}` : ''}`,
-      text: [
-        'Your booking has been confirmed and is ready for payment.',
-        `Amount: ${booking.currency || 'NGN'} ${Number(booking.amount).toFixed(2)}`,
-        bookingUrl ? `Open booking: ${bookingUrl}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n'),
-      html: `
-        <p>Your booking has been confirmed and is ready for payment.</p>
-        <p><strong>Amount:</strong> ${booking.currency || 'NGN'} ${Number(booking.amount).toFixed(2)}</p>
-        ${bookingUrl ? `<p><a href="${bookingUrl}">Open booking</a></p>` : ''}
-      `,
+      ...renderBookingCheckoutEmail({
+        serviceTitle: booking.service?.title,
+        amount: `${booking.currency || 'NGN'} ${Number(booking.amount).toFixed(2)}`,
+        bookingUrl,
+      }),
     });
   }
 

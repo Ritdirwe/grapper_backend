@@ -100,9 +100,15 @@ export class ResetPasswordDto {
 }
 
 export class ConfirmResetPasswordDto {
-  @ApiProperty()
+  @ApiProperty({ required: false })
   @IsString()
-  userId: string;
+  @IsOptional()
+  userId?: string;
+
+  @ApiProperty({ example: 'user@example.com', required: false })
+  @IsEmail()
+  @IsOptional()
+  email?: string;
 
   @ApiProperty({ example: '123456' })
   @IsString()

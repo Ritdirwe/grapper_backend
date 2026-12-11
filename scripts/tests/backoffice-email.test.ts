@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import axios from 'axios';
 import { EmailService } from '../../src/infrastructure/email/email.service';
 import {
-  escapeHtml, renderNotificationEmail,
+  escapeHtml, renderAccountCodeEmail, renderBookingCheckoutEmail, renderNotificationEmail, renderWelcomeEmail,
 } from '../../src/infrastructure/email/email-templates';
 import { NotificationOrchestratorService } from '../../src/contexts/community/notification/application/services/notification-orchestrator.service';
 import { NotificationCategory } from '../../src/contexts/community/notification/application/dto/notification-event.dto';
@@ -104,6 +104,40 @@ test('notification templates escape event content and keep a text alternative', 
   assert.ok(rendered.text.includes('Your booking <script>alert(1)</script> is confirmed.'));
   assert.ok(rendered.text.includes('View details: https://grapper.net/bookings/abc?x=1&y="2"'));
   assert.ok(rendered.html.includes('Booking update'));
+});
+
+test('account and booking emails use the same masthead and keep their own instructions', () => {
+  const verification = renderAccountCodeEmail('verification', '031642', '<Rae>');
+  const reset = renderAccountCodeEmail('passwordReset', '031642');
+  const activation = renderAccountCodeEmail('activation', '031642');
+  const welcome = renderWelcomeEmail('<Rae>', 'https://grapper.net');
+  const checkout = renderBookingCheckoutEmail({
+    serviceTitle: 'Printing & binding',
+    amount: 'NGN 950.00',
+    bookingUrl: 'https://grapper.net/bookings/abc',
+  });
+  for (const email of [verification, reset, activation, welcome, checkout]) {
+    assert.match(email.html, /https:\/\/grapper\.net\/logo\.png/);
+    assert.match(email.html, /#0F4241/);
+    assert.ok(email.text);
+  }
+  assert.match(verification.html, /Hi &lt;Rae&gt;,/);
+  assert.match(verification.text, /031642/);
+  assert.match(activation.html, /Enter this code to activate your account/);
+  assert.doesNotMatch(activation.html, /reset your password/i);
+  assert.match(checkout.html, /Printing &amp; binding/);
+  assert.match(checkout.text, /Amount due: NGN 950\.00/);
+});
+
+test('notification links resolve app paths and omit unsafe schemes', () => {
+  const input = {
+    category: 'payment', title: 'Payment update', body: 'Your payment was received.',
+    frontendUrl: 'https://grapper.net',
+  };
+  const relative = renderNotificationEmail({ ...input, actionUrl: '/payments/abc' });
+  assert.match(relative.html, /href="https:\/\/grapper\.net\/payments\/abc"/);
+  const unsafe = renderNotificationEmail({ ...input, actionUrl: 'javascript:alert(1)' });
+  assert.doesNotMatch(`${unsafe.html}${unsafe.text}`, /javascript:|View details/);
 });
 
 function orchestratorHarness(prefs: Record<string, unknown>) {

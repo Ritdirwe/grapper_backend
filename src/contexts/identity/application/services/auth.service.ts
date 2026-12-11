@@ -452,18 +452,27 @@ export class AuthService {
     dto: ConfirmResetPasswordDto,
     context?: AuthRequestContext,
   ): Promise<{ message: string }> {
-    const code = await this.verificationCodeRepository.findOne({
-      where: {
-        userId: dto.userId,
-        code: dto.code,
-        type: VerificationType.PASSWORD_RESET,
-      },
-    });
+    let userId = dto.userId;
+    if (!userId && dto.email) {
+      const user = await this.userRepository.findOne({ where: { email: dto.email } });
+      userId = user?.id;
+    }
+
+    const code = userId
+      ? await this.verificationCodeRepository.findOne({
+          where: {
+            userId,
+            code: dto.code,
+            type: VerificationType.PASSWORD_RESET,
+          },
+        })
+      : null;
 
     if (!code || !code.isValid()) {
       await this.authActivityService.log({
         action: AuthActivityAction.PASSWORD_RESET_FAILED,
-        userId: dto.userId,
+        userId: userId ?? dto.userId,
+        email: dto.email,
         ipAddress: context?.ipAddress,
         userAgent: context?.userAgent,
         metadata: { reason: 'invalid_or_expired_code' },
@@ -475,7 +484,7 @@ export class AuthService {
     const passwordHash = await this.passwordHasher.hash(dto.newPassword);
 
     // Update user password
-    await this.userRepository.update(dto.userId, {
+    await this.userRepository.update(userId, {
       passwordHash,
       mustResetPassword: false,
       emailVerified: true,
@@ -487,7 +496,7 @@ export class AuthService {
 
     await this.authActivityService.log({
       action: AuthActivityAction.PASSWORD_RESET_SUCCESS,
-      userId: dto.userId,
+      userId,
       ipAddress: context?.ipAddress,
       userAgent: context?.userAgent,
     });
