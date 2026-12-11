@@ -12,8 +12,8 @@ export class GrantWaitlistStaffPermissions1797000000000 implements MigrationInte
       for (const permissionKey of permissions) {
         await queryRunner.query(
           `INSERT INTO staff_role_permissions(role_key, permission_key)
-           SELECT $1, $2
-           WHERE EXISTS (SELECT 1 FROM staff_role_definitions WHERE role_key = $1)
+           SELECT $1::varchar, $2::varchar
+           WHERE EXISTS (SELECT 1 FROM staff_role_definitions WHERE role_key = $1::varchar)
            ON CONFLICT (role_key, permission_key) DO NOTHING`,
           [roleKey, permissionKey],
         );
