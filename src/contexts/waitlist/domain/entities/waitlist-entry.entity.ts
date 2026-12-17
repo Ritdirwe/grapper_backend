@@ -53,7 +53,7 @@ export class WaitlistEntry extends BaseEntity {
   @Column({ nullable: true })
   university?: string;
 
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ name: 'social_links', type: 'jsonb', nullable: true })
   socialLinks?: {
     twitter?: string;
     linkedin?: string;
@@ -61,7 +61,7 @@ export class WaitlistEntry extends BaseEntity {
     facebook?: string;
   };
 
-  @Column({ type: 'enum', enum: VerificationStatus, default: VerificationStatus.UNVERIFIED })
+  @Column({ name: 'verification_status', type: 'enum', enum: VerificationStatus, default: VerificationStatus.UNVERIFIED })
   verificationStatus: VerificationStatus;
 
   @Column({ name: 'verification_document_url', nullable: true })
